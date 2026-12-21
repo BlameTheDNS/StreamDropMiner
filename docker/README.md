@@ -27,6 +27,7 @@ services:
       # KDM_LOW_BANDWIDTH: "0"        # let Settings choose the stream resolution (default 160p)
     volumes:
       - ./data:/data                  # your Kick login and settings; keep this folder private
+      - ./backups:/backups            # backups made under Settings > App; just as private
 ```
 
 The same file is in [`docker/docker-compose.yml`](docker-compose.yml).
@@ -78,6 +79,19 @@ Everything else (auto-start, parallel accounts, reward cases, stream
 resolution) is under Settings in the web interface and is saved in
 `/data/config.json`.
 
+## Backups and moving to another host
+
+Settings → App → **Backup** puts everything in one zip in `/backups`: settings, queue, Kick and
+Twitch sign-ins, points, drops and subs history, and push devices. Turn on an automatic backup
+there too (every day or week, the last 7 are kept). Map `/backups` to a folder on the host, or
+the files vanish when the container is recreated.
+
+To move: copy the zip into the new container's `/backups` folder, or choose the file on the same page,
+and press **Restore**. It replaces what's there and restarts by itself; the data from before is
+saved as a backup first. Don't let two containers run on the same accounts.
+
+The zip holds your sign-ins, so treat it like `/data`.
+
 ## Resources
 
 Each stream is one Chrome: count on 300–500 MB of memory per stream. One
@@ -100,5 +114,5 @@ From the repository root:
 
 ```sh
 docker build -f docker/Dockerfile -t streamdropminer .
-docker run -d --shm-size=1g -p 8080:8080 -e KDM_WEB_PASSWORD=change-me -v ./data:/data streamdropminer
+docker run -d --shm-size=1g -p 8080:8080 -e KDM_WEB_PASSWORD=change-me -v ./data:/data -v ./backups:/backups streamdropminer
 ```

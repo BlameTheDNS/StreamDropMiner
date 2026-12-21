@@ -331,140 +331,178 @@
 
     <!-- Settings -->
     <section class="page hidden" id="page-settings">
-      <header class="page-head"><div><h1>Settings</h1><p class="muted">General, Kick, Twitch and notifications.</p></div></header>
+      <header class="page-head"><h1>Settings</h1></header>
       <div class="tabs" role="tablist" id="settings-tabs">
-        <button role="tab" data-tab="general">General</button>
-        <button role="tab" data-tab="kick">Kick</button>
-        <button role="tab" data-tab="twitch">Twitch</button>
+        <button role="tab" data-tab="drops">Drops</button>
+        <button role="tab" data-tab="points">Points</button>
         <button role="tab" data-tab="notifications">Notifications</button>
+        <button role="tab" data-tab="app">App</button>
       </div>
-      <div class="subtabs hidden" role="tablist" id="settings-sub" data-site="kick">
-        <button role="tab" data-sub="queue">Queue</button>
-        <button role="tab" data-sub="player">Player</button>
-      </div>
-      <div class="subtabs hidden" role="tablist" id="settings-sub-twitch" data-site="twitch">
-        <button role="tab" data-sub="points">Channel points</button>
-        <button role="tab" data-sub="drops">Drops</button>
-      </div>
-      <div class="settings">
-        <div class="card" data-panel="general">
-          <h3>Version</h3>
-          <p class="muted small" id="version-text"></p>
-          <div class="row-buttons"><button id="whats-new-open">What's new</button></div>
-          <h3>Move to another install</h3>
-          <p class="muted small">Export your accounts (with their saved Kick login), queue and settings to one file, and import it in the Windows app or another container: no need to sign in again. Keep the file private: it holds your Kick sign-in.</p>
-          <div class="row-buttons">
-            <button id="export-data">Export</button>
-            <label class="button-like">Import<input type="file" id="import-file" accept=".json,application/json" hidden></label>
+
+      <div class="set" data-panel="drops">
+        <div class="flow-head"><h3><span class="kick-chip">Kick</span>What gets watched</h3></div>
+        <div class="flow">
+          <button class="step" data-step="games"><b>Your games</b><span id="step-games"></span></button>
+          <button class="step" data-step="queue"><b>Your queue</b><span id="step-queue"></span></button>
+          <button class="step" data-step="cases"><b>Reward cases</b><span id="step-cases"></span></button>
+        </div>
+        <div class="flow-head"><h3><span class="twitch-chip">Twitch</span>Which channel is used</h3></div>
+        <div class="flow">
+          <button class="step" data-step="twitch"><b>One you follow</b><span id="step-followed"></span></button>
+          <button class="step" data-step="twitch"><b>Top stream</b><span id="step-top"></span></button>
+          <button class="step" data-go="settings/points"><b>Channel points</b><span id="step-points"></span></button>
+        </div>
+
+        <div class="step-panel" data-steppanel="games">
+          <h3>Your games</h3>
+          <div class="set-row" data-more="Kick: new and upcoming drops of these games join your queue as soon as Kick lists them (checked every 15 minutes). A drop you remove isn't added again. Twitch: campaigns of these games are farmed without adding them.">
+            <div class="set-label"><label for="auto-game-input">Games to farm by themselves</label><small>For Kick and Twitch</small></div>
+            <div class="set-add">
+              <input id="auto-game-input" list="auto-game-list" placeholder="Rust">
+              <datalist id="auto-game-list"></datalist>
+              <button id="auto-game-add">Add</button>
+            </div>
           </div>
-          <h3>Import from Twitch Channel Points Miner</h3>
-          <p class="muted small">Zip the old miner's folder (analytics, logs and run.py; leave out cookies) and choose it here. Brings over your points history, streaks, predictions, gift subs and drops from its logs, and its settings. Import again any time: only what's new gets added, and settings you changed here are kept unless run.py changed.</p>
-          <div class="row-buttons"><label class="button-like">Choose zip...<input type="file" id="import-zip" accept=".zip,application/zip" hidden></label></div>
-          <p id="import-status" class="muted small"></p>
+          <div class="chips" id="auto-games"></div>
+          <div class="set-row">
+            <div class="set-label"><label for="auto-account">Kick account for new drops</label></div>
+            <select id="auto-account"></select>
+          </div>
         </div>
-        <div class="card" data-panel="twitch/points">
-          <h3>Channel points</h3>
-          <p class="muted small">Every Twitch account (add one on Accounts) collects points on all channels it follows. Twitch counts watch time on two channels per account at a time; the rest works on all of them.</p>
-          <label class="switch"><input type="checkbox" data-setting="twitch_points"><span>Collect channel points</span></label>
-          <label class="switch"><input type="checkbox" data-setting="twitch_bonus_chests"><span>Claim bonus chests and moments</span></label>
-          <label class="switch"><input type="checkbox" data-setting="twitch_follow_raids"><span>Follow raids</span></label>
-          <label class="switch"><input type="checkbox" data-setting="twitch_watch_streaks"><span>Keep watch streaks (watch new streams first)</span></label>
-          <label class="switch"><input type="checkbox" data-setting="twitch_chat"><span>Sit in chat of live channels (never types)</span></label>
-          <p class="muted small">Predictions are set on <a href="#points/predictions" data-go="points/predictions">Twitch Points › Predictions</a>.</p>
+        <div class="step-panel" data-steppanel="queue">
+          <h3>Your queue</h3>
+          <label class="set-row switch"><span class="set-label">Start the queue when the app starts</span><input type="checkbox" data-setting="auto_start"></label>
+          <label class="set-row switch"><span class="set-label">Watch with every account at once</span><input type="checkbox" data-setting="parallel_accounts"></label>
+          <div class="set-row"><div class="set-label">Change the order</div><button data-go="main">Main menu</button></div>
+          <div class="set-row"><div class="set-label">Finished drops</div><button id="delete-finished">Delete</button></div>
         </div>
-        <div class="card" data-panel="twitch/drops">
-          <h3>Drops</h3>
-          <label class="field">Which channels count
+        <div class="step-panel" data-steppanel="cases">
+          <h3>Reward cases</h3>
+          <label class="set-row switch"><span class="set-label">Claim reward cases</span><input type="checkbox" data-setting="auto_claim_rewards"></label>
+          <label class="set-row switch"><span class="set-label">Watch for them when no drop needs watching<small>Needs claiming on</small></span><input type="checkbox" data-setting="farm_reward_cases"></label>
+          <div class="set-row">
+            <div class="set-label"><label for="farm-channel">Kick channel to watch</label><small>Empty: the top live stream</small></div>
+            <input id="farm-channel" placeholder="Top live stream">
+          </div>
+        </div>
+        <div class="step-panel" data-steppanel="twitch">
+          <h3>Twitch drops</h3>
+          <div class="set-row">
+            <div class="set-label"><label for="twitch-drops-mode">Which channels count</label><small id="twitch-drops-mode-note"></small></div>
             <select id="twitch-drops-mode">
               <option value="off">Off</option>
               <option value="followed">Only channels you follow</option>
               <option value="auto">Followed, then top (your games)</option>
               <option value="all">Followed, then top (all drops)</option>
             </select>
-          </label>
-          <p class="muted small" id="twitch-drops-mode-note"></p>
-          <p class="muted small">The order is set on the <a href="#main" data-go="main">Main menu</a>; games to farm by themselves are on <a href="#settings/general" data-go="settings/general">General</a>.</p>
-        </div>
-        <div class="card" data-panel="kick/queue">
-          <h3>Queue</h3>
-          <label class="switch"><input type="checkbox" data-setting="auto_start"><span>Auto-start queue</span></label>
-          <label class="switch"><input type="checkbox" data-setting="parallel_accounts"><span>Watch with every account at once</span></label>
-          <label class="switch"><input type="checkbox" data-setting="auto_claim_rewards"><span>Claim reward cases</span></label>
-          <label class="switch"><input type="checkbox" data-setting="farm_reward_cases"><span>Watch for reward cases when idle</span></label>
-          <label class="field">Channel for reward cases
-            <input id="farm-channel" placeholder="Top live stream"></label>
-          <button id="delete-finished">Delete finished drops</button>
-        </div>
-        <div class="card" data-panel="general">
-          <h3>Games to farm by themselves</h3>
-          <p class="muted small"><span class="kick-chip">Kick</span> New drops of these games, also upcoming ones, are added to the queue as soon as Kick lists them (checked every 15 minutes). A drop you remove is not added again.</p>
-          <p class="muted small"><span class="twitch-chip">Twitch</span> Campaigns of these games are farmed without adding them, on a channel you follow or the top stream (see Twitch › Drops).</p>
-          <div class="chips" id="auto-games"></div>
-          <div class="row">
-            <input id="auto-game-input" list="auto-game-list" placeholder="Rust">
-            <datalist id="auto-game-list"></datalist>
-            <button id="auto-game-add">Add game</button>
           </div>
-          <label class="field">Kick account for new drops
-            <select id="auto-account"></select></label>
+          <div class="set-row"><div class="set-label">Change the order</div><button data-go="main">Main menu</button></div>
         </div>
-        <div class="card" data-panel="kick/player">
-          <h3>Kick player</h3>
-          <label class="switch"><input type="checkbox" data-setting="light_mode"><span>Light mode (no video)</span></label>
-          <p class="muted small">Watches Kick without Chrome. Switches a drop to the Chrome player when Kick stops counting it.
-            Kick counts one stream per account: don't watch Kick on the same account elsewhere (or in a second miner) meanwhile.</p>
-          <label class="switch"><input type="checkbox" data-setting="mute"><span>Mute</span></label>
-          <label class="field">Stream resolution
-            <select id="quality">
-              <option value="160">160p</option><option value="320">320p</option><option value="480">480p</option>
-              <option value="720">720p</option><option value="1080">1080p</option>
-            </select></label>
-          <p class="muted small" id="quality-note"></p>
-          <label class="switch"><input type="checkbox" data-setting="show_in_viewer"><span>Show players in the viewer</span></label>
-          <p class="muted small" id="viewer-note"></p>
+
+        <h3>Kick player</h3>
+        <label class="set-row switch" data-more="Switches a drop to the Chrome player when Kick stops counting it. Kick counts one stream per account, so don't watch Kick on the same account elsewhere (or in a second miner) meanwhile.">
+          <span class="set-label">Light mode<small>Watches without Chrome and without video</small></span><input type="checkbox" data-setting="light_mode"></label>
+        <label class="set-row switch"><span class="set-label">Mute</span><input type="checkbox" data-setting="mute"></label>
+        <div class="set-row">
+          <div class="set-label"><label for="quality">Stream resolution</label><small id="quality-note"></small></div>
+          <select id="quality">
+            <option value="160">160p</option><option value="320">320p</option><option value="480">480p</option>
+            <option value="720">720p</option><option value="1080">1080p</option>
+          </select>
+        </div>
+        <label class="set-row switch" data-more="On: the players stay on the container's screen, and only cost a little extra CPU and bandwidth while the viewer is open. Off: they run hidden, and View session puts them on screen for 10 minutes.">
+          <span class="set-label">Show players in the viewer</span><input type="checkbox" data-setting="show_in_viewer"></label>
+        <div class="set-row">
+          <div class="set-label">Watch along</div>
+          <div class="row-buttons"><button id="hide-session">Hide again</button><button id="view-session">View session</button></div>
+        </div>
+      </div>
+
+      <div class="set" data-panel="points">
+        <h3><span class="twitch-chip">Twitch</span>Channel points</h3>
+        <label class="set-row switch" data-more="Every Twitch account collects points on all channels it follows. Twitch counts watch time on two channels per account at a time; everything else works on all of them.">
+          <span class="set-label">Collect channel points<small>On every channel you follow</small></span><input type="checkbox" data-setting="twitch_points"></label>
+        <label class="set-row switch"><span class="set-label">Claim bonus chests and moments</span><input type="checkbox" data-setting="twitch_bonus_chests"></label>
+        <label class="set-row switch"><span class="set-label">Follow raids</span><input type="checkbox" data-setting="twitch_follow_raids"></label>
+        <label class="set-row switch"><span class="set-label">Keep watch streaks<small>Watches new streams first</small></span><input type="checkbox" data-setting="twitch_watch_streaks"></label>
+        <label class="set-row switch"><span class="set-label">Sit in chat of live channels<small>Never types</small></span><input type="checkbox" data-setting="twitch_chat"></label>
+        <div class="set-row"><div class="set-label">Predictions</div><button data-go="points/predictions">Open</button></div>
+      </div>
+
+      <div class="set" data-panel="notifications">
+        <label class="set-row switch"><span class="set-label">Notifications</span><input type="checkbox" data-setting="notifications"></label>
+        <label class="set-row switch"><span class="set-label">About Kick</span><input type="checkbox" data-setting="notify_kick"></label>
+        <label class="set-row switch"><span class="set-label">About Twitch</span><input type="checkbox" data-setting="notify_twitch"></label>
+
+        <h3>What goes where</h3>
+        <table class="notify-table" id="notify-table"></table>
+
+        <h3>Installed app</h3>
+        <div class="set-row" data-more="Push notifications to this page installed as an app on your phone or computer, also when it's closed.">
+          <div class="set-label" id="push-text"></div>
+          <div class="row-buttons" id="push-this"></div>
+        </div>
+        <div id="push-devices"></div>
+        <label class="set-row switch"><span class="set-label">Discord and Pushover only as backup<small>Used when no device got the push</small></span><input type="checkbox" data-setting="notify_pwa_first"></label>
+
+        <h3>Discord and Pushover</h3>
+        <div class="set-row">
+          <div class="set-label"><label for="notify-batch">Combine messages</label></div>
+          <select id="notify-batch">
+            <option value="0">No, send each at once</option>
+            <option value="60">Within 1 minute</option>
+            <option value="300">Within 5 minutes</option>
+            <option value="900">Within 15 minutes</option>
+          </select>
+        </div>
+        <div class="set-row" data-more="In Discord: Server settings, Integrations, Webhooks, New webhook, Copy webhook URL.">
+          <div class="set-label"><label for="discord-webhook">Discord webhook URL</label></div>
+          <input id="discord-webhook" type="password" autocomplete="off">
+        </div>
+        <div class="set-row" data-more="Both come from pushover.net: your user key is on the front page, the token comes with an application you create there.">
+          <div class="set-label"><label for="pushover-user">Pushover user key</label></div>
+          <input id="pushover-user" type="password" autocomplete="off">
+        </div>
+        <div class="set-row">
+          <div class="set-label"><label for="pushover-token">Pushover application token</label></div>
+          <input id="pushover-token" type="password" autocomplete="off">
+        </div>
+        <div class="set-row">
+          <div class="set-label"><small id="notify-state"></small></div>
+          <div class="row-buttons"><button id="notify-clear">Clear</button><button id="notify-test">Send test</button><button id="notify-save" class="primary">Save</button></div>
+        </div>
+      </div>
+
+      <div class="set" data-panel="app">
+        <div class="set-row"><div class="set-label">Version<small id="version-text"></small></div><button id="whats-new-open">What's new</button></div>
+
+        <h3>Backup</h3>
+        <p class="notice warn hidden" id="backup-warning"></p>
+        <div class="set-row" data-more="Everything in one file: settings, queue, Kick and Twitch sign-ins, points, drops and subs history, and push devices. Keep it private: whoever has it can use your accounts.">
+          <div class="set-label">Back up everything<small id="backup-folder"></small></div>
+          <button id="backup-create" class="primary">Back up now</button>
+        </div>
+        <div class="set-row">
+          <div class="set-label"><label for="auto-backup">Automatic backup</label><small>Keeps the last 7</small></div>
+          <select id="auto-backup"><option value="off">Off</option><option value="day">Every day</option><option value="week">Every week</option></select>
+        </div>
+        <div class="set-row" data-more="Replaces everything in this install and restarts it. What's here now is saved as a backup first.">
+          <div class="set-label">Restore from a file<small>Made here or on another host</small></div>
+          <label class="button-like">Choose file<input type="file" id="backup-file" accept=".zip,application/zip" hidden></label>
+        </div>
+        <div id="backup-list"></div>
+
+        <h3>Move and import</h3>
+        <div class="set-row" data-more="One file with your Kick accounts, queue and settings. Importing adds them to what the other install already has.">
+          <div class="set-label">Share with the Windows app<small>Keep the file private: it holds your Kick sign-in</small></div>
           <div class="row-buttons">
-            <button id="view-session">View session</button>
-            <button id="hide-session">Hide again</button>
+            <label class="button-like">Import<input type="file" id="import-file" accept=".json,application/json" hidden></label>
+            <button id="export-data">Export</button>
           </div>
         </div>
-        <div class="card wide" data-panel="notifications">
-          <h3>What goes where</h3>
-          <label class="switch"><input type="checkbox" data-setting="notifications"><span>Notifications on</span></label>
-          <label class="switch"><input type="checkbox" data-setting="notify_kick"><span>About Kick</span></label>
-          <label class="switch"><input type="checkbox" data-setting="notify_twitch"><span>About Twitch</span></label>
-          <label class="field">Discord and Pushover
-            <select id="notify-batch">
-              <option value="0">Send each one at once</option>
-              <option value="60">Combine what comes within 1 minute</option>
-              <option value="300">Combine what comes within 5 minutes</option>
-              <option value="900">Combine what comes within 15 minutes</option>
-            </select>
-          </label>
-          <table class="notify-table" id="notify-table"></table>
-          <p class="muted small">In app is this page's pop-up; Installed app is a push to your phone or computer (turn it on below); Discord and Pushover need their keys below. KDM_NOTIFY_URL, when the container has one, gets every notification.</p>
-        </div>
-        <div class="card" data-panel="notifications">
-          <h3>Installed app</h3>
-          <p class="muted small">Push notifications to this page installed as an app on your phone or computer, also when it's closed.</p>
-          <div id="push-this"></div>
-          <div id="push-devices"></div>
-          <label class="switch"><input type="checkbox" data-setting="notify_pwa_first"><span>Only use Discord and Pushover when no device got the push</span></label>
-        </div>
-        <div class="card" data-panel="notifications">
-          <h3>Discord and Pushover</h3>
-          <label class="field">Discord webhook URL
-            <input id="discord-webhook" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."></label>
-          <p class="muted small">In Discord: Server settings → Integrations → Webhooks → New webhook → Copy webhook URL.</p>
-          <label class="field">Pushover user key
-            <input id="pushover-user" type="password" autocomplete="off" placeholder="Your user key from pushover.net"></label>
-          <label class="field">Pushover application token
-            <input id="pushover-token" type="password" autocomplete="off" placeholder="Create an application on pushover.net"></label>
-          <div class="row-buttons">
-            <button id="notify-save" class="primary">Save</button>
-            <button id="notify-test">Send test</button>
-            <button id="notify-clear">Clear</button>
-          </div>
-          <p class="muted small" id="notify-state"></p>
+        <div class="set-row" data-more="Zip the old miner's folder (analytics, logs and run.py; leave out cookies). It brings over your points history, streaks, predictions, gift subs, drops and settings. Importing again only adds what's new, and settings you changed here are kept unless run.py changed.">
+          <div class="set-label">Twitch Channel Points Miner<small id="import-status">Bring over your history</small></div>
+          <label class="button-like">Choose zip<input type="file" id="import-zip" accept=".zip,application/zip" hidden></label>
         </div>
       </div>
     </section>

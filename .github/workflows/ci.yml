@@ -172,6 +172,26 @@ jobs:
       - name: Queue watch test
         run: docker exec -e PYTHONUNBUFFERED=1 kdm timeout 240 python /app/tests/e2e/watch_queue.py
 
+      # A backup lands in /backups, and restoring it brings the old settings back after a restart.
+      - name: Backup and restore test
+        run: |
+          api() { curl -fsS -u admin:smoketest -X POST -d "$2" "http://localhost:8080/api/command/$1"; }
+          token() { curl -fsS -u admin:smoketest http://localhost:8080/api/info | python3 -c "import sys, json; print(json.load(sys.stdin)['vnc_token'])"; }
+          api update_settings '{"farm_channel": "before"}' > /dev/null
+          name=$(api backup_create '{}' | python3 -c "import sys, json; print(json.load(sys.stdin)['name'])")
+          docker exec kdm test -s "/backups/$name"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080/api/backups/$name")" = 401
+          api update_settings '{"farm_channel": "after"}' > /dev/null
+          old=$(token)
+          api backup_restore "{\"name\": \"$name\"}" | grep -q '"restarting"'
+          for i in $(seq 1 45); do
+            sleep 2
+            new=$(token 2>/dev/null || true)
+            if [ -n "$new" ] && [ "$new" != "$old" ] && curl -fsS http://localhost:8080/healthz | grep -q true; then break; fi
+          done
+          test "$new" != "$old"
+          api state '{}' | python3 -c "import sys, json; s = json.load(sys.stdin)['settings']['farm_channel']; print(s); assert s.endswith('before')"
+
       - name: Container log
         if: always()
         run: docker logs kdm || true

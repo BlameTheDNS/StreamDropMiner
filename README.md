@@ -110,6 +110,7 @@ docker run -d --name streamdropminer \
   -p 8080:8080 \
   -e KDM_WEB_PASSWORD=change-me \
   -v ./data:/data \
+  -v ./backups:/backups \
   ghcr.io/blamethedns/streamdropminer:latest
 ```
 

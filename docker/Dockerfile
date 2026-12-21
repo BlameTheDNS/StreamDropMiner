@@ -8,6 +8,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     KDM_DATA_DIR=/data \
+    KDM_BACKUP_DIR=/backups \
     HOME=/data/home \
     DISPLAY=:99 \
     KDM_WEB_PORT=8080
