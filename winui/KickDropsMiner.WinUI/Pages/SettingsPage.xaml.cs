@@ -13,7 +13,7 @@ public sealed partial class SettingsPage : Page
     private bool _loading = true;
 
     /// <summary>The tab open last, so Settings opens where you left it.</summary>
-    private static string _lastTab = "drops";
+    private static string _lastTab = "kick";
     private List<string> _knownGames = [];
 
     public SettingsPage()
@@ -83,9 +83,6 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    /// <summary>The step of the overview whose settings are open.</summary>
-    private static string _step = "games";
-
     private void ShowTab(string tab)
     {
         _lastTab = tab;
@@ -96,12 +93,11 @@ public sealed partial class SettingsPage : Page
                 item.IsSelected = true;
             }
         }
-        foreach (var (key, panel) in new[] { ("drops", DropsPanel), ("points", PointsPanel), ("notifications", NotificationsPanel), ("app", AppPanel) })
+        foreach (var (key, panel) in new[] { ("kick", KickPanel), ("twitch", TwitchPanel), ("notifications", NotificationsPanel), ("app", AppPanel) })
         {
             panel.Visibility = key == tab ? Visibility.Visible : Visibility.Collapsed;
         }
-        ShowStep(_step);
-        if (tab == "drops" && _knownGames.Count == 0)
+        if (tab is "kick" or "twitch" && _knownGames.Count == 0)
         {
             _ = LoadGameNamesAsync();
             _ = LoadChannelNamesAsync();
@@ -112,30 +108,42 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private void ShowStep(string step)
-    {
-        _step = step;
-        foreach (var (key, panel) in new[] { ("games", GamesPanel), ("queue", QueuePanel), ("cases", CasesPanel) })
-        {
-            panel.Visibility = key == step ? Visibility.Visible : Visibility.Collapsed;
-        }
-        DrawFlow();
-    }
+    // ---- what matters most --------------------------------------------------------------
 
-    // ---- overview: what gets watched ----------------------------------------------------
-
-    /// <summary>The steps, with what each comes down to with the current settings (same as the Docker page).</summary>
     private void DrawFlow()
     {
-        var games = State.AutoAddGames;
-        var queued = State.Drops.Count(d => !d.IsRewardCase && !d.Id.StartsWith("farm:", StringComparison.Ordinal));
-        var cases = State.AutoClaimRewards && State.FarmRewardCases;
-        DrawSteps(KickFlow,
-            ("games", "Your games", games.Count == 0 ? "None chosen"
-                : string.Join(", ", games.Take(2)) + (games.Count > 2 ? $" and {games.Count - 2} more" : "") + " join the queue", games.Count == 0),
-            ("queue", "Your queue", queued == 0 ? "Empty" : $"{queued} drop{(queued == 1 ? "" : "s")}, in your order", queued == 0),
-            ("cases", "Reward cases", cases ? "When no drop needs watching" : State.AutoClaimRewards ? "Claimed, not watched for" : "Off", !cases));
+        var goal = !State.KickDrops ? "cases" : State.FarmRewardCases && State.AutoClaimRewards ? "both" : "drops";
+        KickGoalFlow.Children.Clear();
+        KickGoalFlow.ColumnDefinitions.Clear();
+        foreach (var (key, title, text) in new[]
+                 {
+                     ("both", "Drops and cases", "Cases when no drop needs watching"), ("drops", "Only drops", "Rests when they're done"),
+                     ("cases", "Only cases", "Your queue waits"),
+                 })
+        {
+            var button = StepButton(title, text, key == goal ? "StepChosen" : "Step");
+            button.Click += async (_, _) => await SaveKickGoalAsync(key);
+            Grid.SetColumn(button, KickGoalFlow.ColumnDefinitions.Count);
+            KickGoalFlow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            KickGoalFlow.Children.Add(button);
+        }
         DrawGoal();
+    }
+
+    /// <summary>The choice stands for three settings: the queue's drops, watching for cases and claiming them.</summary>
+    private async Task SaveKickGoalAsync(string goal)
+    {
+        var change = new Dictionary<string, object> { ["kick_drops"] = goal != "cases", ["farm_reward_cases"] = goal != "drops" };
+        if (goal != "drops")
+        {
+            change["auto_claim_rewards"] = true;
+        }
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", change);
+        if (result.HasValue) State.ApplyBackendState(result.Value);
+        _loading = true;
+        AutoClaimRewardsSwitch.IsOn = State.AutoClaimRewards;
+        _loading = false;
+        DrawFlow();
     }
 
     /// <summary>Twitch: what matters most, and what the two watch slots then do (same as the Docker page).</summary>
@@ -252,28 +260,6 @@ public sealed partial class SettingsPage : Page
             },
         },
     };
-
-    private void DrawSteps(Grid flow, params (string Key, string Title, string Text, bool Off)[] steps)
-    {
-        flow.Children.Clear();
-        flow.ColumnDefinitions.Clear();
-        for (var i = 0; i < steps.Length; i++)
-        {
-            if (i > 0)
-            {
-                flow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
-                var arrow = new FontIcon { Glyph = "\uE72A", FontSize = 12, Opacity = 0.6 };
-                Grid.SetColumn(arrow, i * 2 - 1);
-                flow.Children.Add(arrow);
-            }
-            flow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var (key, title, text, off) = steps[i];
-            var button = StepButton(title, text, key == _step ? "StepChosen" : off ? "StepOff" : "Step");
-            button.Click += (_, _) => ShowStep(key);
-            Grid.SetColumn(button, i * 2);
-            flow.Children.Add(button);
-        }
-    }
 
     private void MainMenu_Click(object sender, RoutedEventArgs e) => App.MainWindow?.OpenPage("main");
 
@@ -526,10 +512,13 @@ public sealed partial class SettingsPage : Page
 
     private void ShowAutoAdd()
     {
-        AutoGamesPanel.Children.Clear();
-        foreach (var game in State.AutoAddGames)
+        foreach (var (key, panel, games) in new[] { ("auto_add_games", AutoGamesPanel, State.AutoAddGames), ("twitch_games", TwitchGamesPanel, State.TwitchGames) })
         {
-            AutoGamesPanel.Children.Add(Chip(game, $"Stop adding {game} drops", () => SaveAutoGamesAsync(State.AutoAddGames.Where(g => g != game).ToList())));
+            panel.Children.Clear();
+            foreach (var game in games)
+            {
+                panel.Children.Add(Chip(game, $"Stop farming {game}", () => SaveAutoGamesAsync(key, games.Where(g => g != game).ToList())));
+            }
         }
         DrawFlow();
 
@@ -574,27 +563,33 @@ public sealed partial class SettingsPage : Page
     }
 
     private async void AutoGame_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) =>
-        await AddAutoGameAsync(args.ChosenSuggestion as string ?? sender.Text);
+        await AddAutoGameAsync(sender, args.ChosenSuggestion as string ?? sender.Text);
 
-    private async void AutoGameAdd_Click(object sender, RoutedEventArgs e) => await AddAutoGameAsync(AutoGameBox.Text);
+    private async void AutoGameAdd_Click(object sender, RoutedEventArgs e)
+    {
+        var box = (sender as Button)?.Tag as string == "twitch_games" ? TwitchGameBox : AutoGameBox;
+        await AddAutoGameAsync(box, box.Text);
+    }
 
-    private async Task AddAutoGameAsync(string game)
+    private async Task AddAutoGameAsync(AutoSuggestBox box, string game)
     {
         game = (game ?? "").Trim();
         if (game.Length == 0)
         {
             return;
         }
-        if (!State.AutoAddGames.Any(g => string.Equals(g, game, StringComparison.OrdinalIgnoreCase)))
+        var key = (string)box.Tag;
+        var games = key == "twitch_games" ? State.TwitchGames : State.AutoAddGames;
+        if (!games.Any(g => string.Equals(g, game, StringComparison.OrdinalIgnoreCase)))
         {
-            await SaveAutoGamesAsync([.. State.AutoAddGames, game]);
+            await SaveAutoGamesAsync(key, [.. games, game]);
         }
-        AutoGameBox.Text = "";
+        box.Text = "";
     }
 
-    private async Task SaveAutoGamesAsync(List<string> games)
+    private async Task SaveAutoGamesAsync(string key, List<string> games)
     {
-        var result = await AppServices.Bridge.SendCommandAsync("update_settings", new { auto_add_games = games });
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { [key] = games });
         if (result.HasValue) State.ApplyBackendState(result.Value);
         ShowAutoAdd();
     }
@@ -687,7 +682,6 @@ public sealed partial class SettingsPage : Page
         SetStreamQualitySelection(State.StreamQuality);
         AutoStartSwitch.IsOn = State.AutoStart;
         AutoClaimRewardsSwitch.IsOn = State.AutoClaimRewards;
-        FarmRewardCasesSwitch.IsOn = State.FarmRewardCases;
         ShowNotifyState();
         ShowAutoAdd();
         FarmChannelBox.Text = ChannelName(State.FarmChannel);
@@ -1090,7 +1084,6 @@ public sealed partial class SettingsPage : Page
             notifications = NotificationsSwitch.IsOn,
             close_to_tray = CloseToTraySwitch.IsOn,
             auto_claim_rewards = AutoClaimRewardsSwitch.IsOn,
-            farm_reward_cases = FarmRewardCasesSwitch.IsOn,
             farm_channel = FarmChannelBox.Text.Trim()
         });
         if (result.HasValue)

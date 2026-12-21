@@ -115,7 +115,9 @@ SETTINGS = {
     "show_in_viewer": (True, _flag),  # Docker: players stay on the screen the viewer shows
     "notify_pwa_first": (False, _flag),  # Discord/Pushover only when no installed app (PWA) got the push
     "notify_events": ({}, _event_table),  # {event: {channel: on}}; missing means on
-    "auto_add_games": ([], _game_names),  # games whose new drops are queued automatically
+    "auto_add_games": ([], _game_names),  # Kick games whose new drops are queued automatically
+    "twitch_games": ([], _game_names),  # Twitch games whose campaigns are farmed without adding them
+    "kick_drops": (True, _flag),  # off: only reward cases, the queue's drops wait
     "auto_add_account": ("", _text),  # their account ("" = the first)
     "auto_added_ids": ([], _recent_ids),  # added that way once; removing one keeps it out
     "pushover_user": ("", _text),
@@ -202,6 +204,8 @@ class Config:
         ids_added = [_fill_item(item) for item in self.items]
         for name, (default, read) in SETTINGS.items():
             setattr(self, name, read(data[name]) if name in data else _fresh(default))
+        if "twitch_games" not in data:  # until 3.1.2 one list counted for both sites
+            self.twitch_games = list(self.auto_add_games)
         self._settle()
         self._tidy_accounts()
         if any(ids_added):

@@ -503,3 +503,4 @@ tr.clickable:hover { background: var(--surface-2); }
 .slot b, .slot span { display: block; }
 #twitch-goal { scroll-margin-top: 12px; }
 .bet-filter { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+.goals.three { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }

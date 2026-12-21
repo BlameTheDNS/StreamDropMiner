@@ -274,6 +274,10 @@ public sealed class AppState : INotifyPropertyChanged
 
     /// <summary>Games whose new drops are queued automatically, and for which account (empty = first).</summary>
     public IReadOnlyList<string> AutoAddGames { get; private set; } = [];
+    /// <summary>Twitch's own list of games to farm by themselves.</summary>
+    public IReadOnlyList<string> TwitchGames { get; private set; } = [];
+    /// <summary>Off with "Only cases": the Kick queue's drops wait.</summary>
+    public bool KickDrops { get; private set; } = true;
     public string AutoAddAccount { get; private set; } = "";
 
     public bool NotifyWanted(string eventKey, string channel) =>
@@ -442,6 +446,8 @@ public sealed class AppState : INotifyPropertyChanged
             AutoAddGames = settings.TryGetProperty("auto_add_games", out var games) && games.ValueKind == JsonValueKind.Array
                 ? games.EnumerateArray().Where(g => g.ValueKind == JsonValueKind.String).Select(g => g.GetString() ?? "").Where(g => g.Length > 0).ToList()
                 : [];
+            TwitchGames = ReadStrings(settings, "twitch_games");
+            KickDrops = ReadBool(settings, "kick_drops", true);
             AutoAddAccount = ReadString(settings, "auto_add_account");
             TwitchDropsPaused = ReadBool(settings, "twitch_drops_paused", false);
             var mode = ReadString(settings, "twitch_drops_mode");

@@ -276,6 +276,8 @@ class QueueMixin:
             count = len(self.config.items)
             start_idx = max(0, min(int(start_idx or 0), count))
             order = list(range(start_idx, count)) + list(range(0, start_idx))
+            if not self._drops_wanted():
+                order = []
             now = time.monotonic()
             busy = self._busy_lanes()
             waiting_for_start = False
@@ -375,6 +377,23 @@ class QueueMixin:
                 self._notify("Queue finished", "All drops in the queue are done.", event="queue_finished")
             self._emit_state()
 
+    def _drops_wanted(self):
+        """False with "Only cases": the queue's drops wait and keep their progress."""
+        return bool(getattr(self.config, "kick_drops", True))
+
+    def _kick_drops_changed(self):
+        """Settings changed what Kick watches while the queue runs (caller holds the lock)."""
+        if not self.queue_running:
+            return
+        if not self._drops_wanted():
+            self._cancel_start_wait_timer()
+            for item_id, worker in list(self.workers.items()):
+                self._save_worker_progress(item_id, "only reward cases are watched now")
+                self._ignored_finishes.add(item_id)
+                self.workers.pop(item_id, None)
+                threading.Thread(target=worker.stop, daemon=True).start()
+        self._actions.put(("run_from", 0))
+
     def _lane(self, item):
         if not getattr(self.config, "parallel_accounts", False):
             return "_all"
@@ -407,7 +426,7 @@ class QueueMixin:
 
     def _start_item_inner(self, item_id):
         with self._lock:
-            if not self.queue_running or item_id in self.workers:
+            if not self.queue_running or item_id in self.workers or not self._drops_wanted():
                 return
             idx = self._find_item_index(item_id)
             if idx is None:
@@ -899,7 +918,7 @@ class QueueMixin:
                 return
             try:
                 with self._lock:
-                    if not self.queue_running:
+                    if not self.queue_running or not self._drops_wanted():
                         continue
                     busy = self._busy_lanes()
                     items = [

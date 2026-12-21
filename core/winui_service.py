@@ -192,6 +192,8 @@ class WinUIBackend(
                     "notify_events": notify.routes(self.config),
                     "notify_event_names": notify.EVENTS,
                     "auto_add_games": list(getattr(self.config, "auto_add_games", []) or []),
+                    "twitch_games": list(getattr(self.config, "twitch_games", []) or []),
+                    "kick_drops": bool(getattr(self.config, "kick_drops", True)),
                     "auto_add_account": getattr(self.config, "auto_add_account", "") or "",
                     "hide_player": self.config.hide_player,
                     "mini_player": self.config.mini_player,
@@ -298,13 +300,17 @@ class WinUIBackend(
                             if channel in row:
                                 table[event][channel] = bool(row[channel])
                 self.config.notify_events = table
-            if isinstance(payload.get("auto_add_games"), list):
-                games = []
-                for game in payload["auto_add_games"]:
-                    name = str(game or "").strip()
-                    if name and name.lower() not in {g.lower() for g in games}:
-                        games.append(name)
-                self.config.auto_add_games = games[:30]
+            for key in ("auto_add_games", "twitch_games"):
+                if isinstance(payload.get(key), list):
+                    games = []
+                    for game in payload[key]:
+                        name = str(game or "").strip()
+                        if name and name.lower() not in {g.lower() for g in games}:
+                            games.append(name)
+                    setattr(self.config, key, games[:30])
+            if "kick_drops" in payload and bool(payload["kick_drops"]) != self._drops_wanted():
+                self.config.kick_drops = bool(payload["kick_drops"])
+                self._kick_drops_changed()
             if payload.get("auto_backup") in ("off", *AUTO_BACKUP_SECONDS):
                 self.config.auto_backup = payload["auto_backup"]
             if "auto_add_account" in payload:
@@ -316,7 +322,7 @@ class WinUIBackend(
             if "twitch_points" in payload or "twitch_drops" in payload:
                 threading.Thread(target=self._twitch_sync_miners, daemon=True).start()
             if {"twitch_drops", "twitch_drops_all", "twitch_drops_followed_only", "twitch_drops_mode", "twitch_added_drops",
-                "twitch_drop_order", "twitch_favourites", "auto_add_games"} & set(payload):
+                "twitch_drop_order", "twitch_favourites", "twitch_games"} & set(payload):
                 for miner in list(getattr(self, "_twitch_miners", {}).values()):
                     miner.drops_changed()
             if "show_in_viewer" in payload:

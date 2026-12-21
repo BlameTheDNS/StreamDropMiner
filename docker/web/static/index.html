@@ -379,53 +379,66 @@
     <section class="page hidden" id="page-settings">
       <header class="page-head"><h1>Settings</h1></header>
       <div class="tabs" role="tablist" id="settings-tabs">
-        <button role="tab" data-tab="drops">Drops</button>
-        <button role="tab" data-tab="points">Points</button>
+        <button role="tab" data-tab="kick">Kick</button>
+        <button role="tab" data-tab="twitch">Twitch</button>
         <button role="tab" data-tab="notifications">Notifications</button>
         <button role="tab" data-tab="app">App</button>
       </div>
 
-      <div class="set" data-panel="drops">
-        <div class="flow-head"><h3><span class="kick-chip">Kick</span>What gets watched</h3></div>
-        <div class="flow">
-          <button class="step" data-step="games"><b>Your games</b><span id="step-games"></span></button>
-          <button class="step" data-step="queue"><b>Your queue</b><span id="step-queue"></span></button>
-          <button class="step" data-step="cases"><b>Reward cases</b><span id="step-cases"></span></button>
+      <div class="set" data-panel="kick">
+        <h3>What matters most?</h3>
+        <div class="goals three">
+          <button class="step" data-kickgoal="both"><b>Drops and cases</b><span>Cases when no drop needs watching</span></button>
+          <button class="step" data-kickgoal="drops"><b>Only drops</b><span>Rests when they're done</span></button>
+          <button class="step" data-kickgoal="cases"><b>Only cases</b><span>Your queue waits</span></button>
         </div>
-        <div class="step-panel" data-steppanel="games">
-          <h3>Your games</h3>
-          <div class="set-row" data-more="Kick: new and upcoming drops of these games join your queue as soon as Kick lists them (checked every 15 minutes). A drop you remove isn't added again. Twitch: campaigns of these games are farmed without adding them.">
-            <div class="set-label"><label for="auto-game-input">Games to farm by themselves</label><small>For Kick and Twitch</small></div>
-            <div class="set-add">
-              <input id="auto-game-input" list="auto-game-list" placeholder="Rust">
-              <datalist id="auto-game-list"></datalist>
-              <button id="auto-game-add">Add</button>
-            </div>
-          </div>
-          <div class="chips" id="auto-games"></div>
-          <div class="set-row">
-            <div class="set-label"><label for="auto-account">Kick account for new drops</label></div>
-            <select id="auto-account"></select>
-          </div>
+
+        <h3>Drops</h3>
+        <div class="set-row" data-more="New and upcoming drops of these games join your queue as soon as Kick lists them (checked every 15 minutes). A drop you remove isn't added again.">
+          <div class="set-label"><label for="auto-game-input">Games to farm by themselves</label></div>
+          <div class="set-add"><input id="auto-game-input" list="auto-game-list" placeholder="Rust"><button id="auto-game-add">Add</button></div>
         </div>
-        <div class="step-panel" data-steppanel="queue">
-          <h3>Your queue</h3>
-          <label class="set-row switch"><span class="set-label">Start the queue when the app starts</span><input type="checkbox" data-setting="auto_start"></label>
-          <label class="set-row switch"><span class="set-label">Watch with every account at once</span><input type="checkbox" data-setting="parallel_accounts"></label>
-          <div class="set-row"><div class="set-label">Change the order</div><button data-go="main">Main menu</button></div>
-          <div class="set-row"><div class="set-label">Finished drops</div><button id="delete-finished">Delete</button></div>
+        <div class="chips" id="auto-games"></div>
+        <datalist id="auto-game-list"></datalist>
+        <div class="set-row">
+          <div class="set-label"><label for="auto-account">Account for new drops</label></div>
+          <select id="auto-account"></select>
         </div>
-        <div class="step-panel" data-steppanel="cases">
-          <h3>Reward cases</h3>
-          <label class="set-row switch"><span class="set-label">Claim reward cases</span><input type="checkbox" data-setting="auto_claim_rewards"></label>
-          <label class="set-row switch"><span class="set-label">Watch for them when no drop needs watching<small>Needs claiming on</small></span><input type="checkbox" data-setting="farm_reward_cases"></label>
-          <div class="set-row">
-            <div class="set-label"><label for="farm-channel">Kick channel to watch</label><small>Empty: the top live stream</small></div>
-            <input id="farm-channel" placeholder="Top live stream">
-          </div>
+        <label class="set-row switch"><span class="set-label">Start the queue when the app starts</span><input type="checkbox" data-setting="auto_start"></label>
+        <label class="set-row switch"><span class="set-label">Watch with every account at once</span><input type="checkbox" data-setting="parallel_accounts"></label>
+        <div class="set-row"><div class="set-label">Order of the drops</div><button data-go="main">Main menu</button></div>
+        <div class="set-row"><div class="set-label">Finished drops</div><button id="delete-finished">Delete</button></div>
+
+        <h3>Reward cases</h3>
+        <label class="set-row switch"><span class="set-label">Claim reward cases</span><input type="checkbox" data-setting="auto_claim_rewards"></label>
+        <div class="set-row">
+          <div class="set-label"><label for="farm-channel">Channel to watch for them</label><small>Empty: the top live stream</small></div>
+          <input id="farm-channel" placeholder="Top live stream">
         </div>
-        <div id="twitch-goal">
-          <h3><span class="twitch-chip">Twitch</span>What matters most?</h3>
+
+        <div id="kick-player">
+        <h3>Player</h3>
+        <label class="set-row switch" data-more="Switches a drop to the Chrome player when Kick stops counting it. Kick counts one stream per account, so don't watch Kick on the same account elsewhere (or in a second miner) meanwhile.">
+          <span class="set-label">Light mode<small>Watches without Chrome and without video</small></span><input type="checkbox" data-setting="light_mode"></label>
+        <label class="set-row switch"><span class="set-label">Mute</span><input type="checkbox" data-setting="mute"></label>
+        <div class="set-row">
+          <div class="set-label"><label for="quality">Stream resolution</label><small id="quality-note"></small></div>
+          <select id="quality">
+            <option value="160">160p</option><option value="320">320p</option><option value="480">480p</option>
+            <option value="720">720p</option><option value="1080">1080p</option>
+          </select>
+        </div>
+        <label class="set-row switch" data-more="On: the players stay on the container's screen, and only cost a little extra CPU and bandwidth while the viewer is open. Off: they run hidden, and View session puts them on screen for 10 minutes.">
+          <span class="set-label">Show players in the viewer</span><input type="checkbox" data-setting="show_in_viewer"></label>
+        <div class="set-row">
+          <div class="set-label">Watch along</div>
+          <div class="row-buttons"><button id="hide-session">Hide again</button><button id="view-session">View session</button></div>
+        </div>
+        </div>
+      </div>
+
+      <div class="set" data-panel="twitch">
+        <h3>What matters most?</h3>
           <div class="goals">
             <button class="step" data-goal="followed"><b>Points</b><span>Your channels first</span></button>
             <button class="step" data-goal="auto"><b>Both</b><span>A bit of each</span></button>
@@ -446,32 +459,16 @@
             </div>
           </div>
           <div class="chips" id="favourites"></div>
-          <div class="set-row"><div class="set-label">Order of the drops</div><button data-go="main">Main menu</button></div>
-        </div>
 
-        <div id="kick-player">
-        <h3>Kick player</h3>
-        <label class="set-row switch" data-more="Switches a drop to the Chrome player when Kick stops counting it. Kick counts one stream per account, so don't watch Kick on the same account elsewhere (or in a second miner) meanwhile.">
-          <span class="set-label">Light mode<small>Watches without Chrome and without video</small></span><input type="checkbox" data-setting="light_mode"></label>
-        <label class="set-row switch"><span class="set-label">Mute</span><input type="checkbox" data-setting="mute"></label>
-        <div class="set-row">
-          <div class="set-label"><label for="quality">Stream resolution</label><small id="quality-note"></small></div>
-          <select id="quality">
-            <option value="160">160p</option><option value="320">320p</option><option value="480">480p</option>
-            <option value="720">720p</option><option value="1080">1080p</option>
-          </select>
+        <h3>Drops</h3>
+        <div class="set-row" data-more="With Both, campaigns of these games are farmed without adding them, also on the top stream. With Points they only run when that costs no points.">
+          <div class="set-label"><label for="twitch-game-input">Games to farm by themselves</label></div>
+          <div class="set-add"><input id="twitch-game-input" list="auto-game-list" placeholder="Rust"><button id="twitch-game-add">Add</button></div>
         </div>
-        <label class="set-row switch" data-more="On: the players stay on the container's screen, and only cost a little extra CPU and bandwidth while the viewer is open. Off: they run hidden, and View session puts them on screen for 10 minutes.">
-          <span class="set-label">Show players in the viewer</span><input type="checkbox" data-setting="show_in_viewer"></label>
-        <div class="set-row">
-          <div class="set-label">Watch along</div>
-          <div class="row-buttons"><button id="hide-session">Hide again</button><button id="view-session">View session</button></div>
-        </div>
-        </div>
-      </div>
+        <div class="chips" id="twitch-games"></div>
+        <div class="set-row"><div class="set-label">Order of the drops</div><button data-go="main">Main menu</button></div>
 
-      <div class="set" data-panel="points">
-        <h3><span class="twitch-chip">Twitch</span>Channel points</h3>
+        <h3>Channel points</h3>
         <label class="set-row switch" data-more="Every Twitch account collects points on all channels it follows. Twitch counts watch time on two channels per account at a time; everything else works on all of them.">
           <span class="set-label">Collect channel points<small>On every channel you follow</small></span><input type="checkbox" data-setting="twitch_points"></label>
         <label class="set-row switch"><span class="set-label">Claim bonus chests and moments</span><input type="checkbox" data-setting="twitch_bonus_chests"></label>

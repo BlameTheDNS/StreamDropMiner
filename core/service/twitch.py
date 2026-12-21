@@ -276,7 +276,7 @@ class TwitchMixin:
         settings["twitch_manual"] = [dict(e) for e in self._twitch_manual()]
         settings["twitch_community_goals"] = bool(getattr(self.config, "twitch_community_goals", False))
         settings["twitch_favourites"] = list(getattr(self.config, "twitch_favourites", []) or [])
-        settings["auto_add_games"] = list(getattr(self.config, "auto_add_games", []) or [])
+        settings["auto_add_games"] = list(getattr(self.config, "twitch_games", []) or [])
         settings["twitch_bet"] = dict(getattr(self.config, "twitch_bet", {}) or {})
         return settings
 

@@ -66,7 +66,7 @@ const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyV
 
 // ---- navigation --------------------------------------------------------------
 
-// Every page and tab has its own address (#points/history, #settings/drops/queue), so Back and
+// Every page and tab has its own address (#points/history, #settings/kick), so Back and
 // links work; changing tabs adds a step to the browser history.
 let routeReady = false, routing = false, currentPage = "main";
 function pageHash() {
@@ -85,7 +85,7 @@ function syncHash() {
 function route(hash) {
   routing = true;
   // from the address, no tab means the first tab (a click on the menu keeps the last one)
-  const first = { drops: "kick", points: "channels", subs: "active", rewards: "drops", logs: "all", settings: "drops" };
+  const first = { drops: "kick", points: "channels", subs: "active", rewards: "drops", logs: "all", settings: "kick" };
   let page = String(hash || "").replace(/^#/, "") || "main";
   if (!page.includes("/") && first[page]) page += `/${first[page]}`;
   try { showPage(page); } finally { routing = false; }
@@ -122,7 +122,7 @@ navBar.addEventListener("scroll", navEnd, { passive: true });
 addEventListener("resize", navEnd);
 
 function showPage(page) {
-  // "points/history" or "settings/drops/queue" opens that tab too
+  // "points/history" or "settings/kick" opens that tab too
   const text = String(page || "main");
   const name = text.split("/")[0], tab = text.slice(name.length + 1);
   page = document.getElementById(`page-${name}`) ? name : "main";
@@ -147,38 +147,30 @@ function showPage(page) {
   syncHash();
 }
 
-// Settings, by job: Drops (with a step opened from the overview), Points, Notifications, App.
-let settingsTab = "drops", settingsStep = "games";
-// Addresses from before 3.1, so old links and bookmarks keep working.
+// Settings: Kick, Twitch, Notifications, App.
+let settingsTab = "kick";
+// Addresses from older versions, so links and bookmarks keep working.
 const OLD_SETTINGS = {
-  general: "app", queue: "drops/queue", kick: "drops/queue", "kick/queue": "drops/queue", player: "drops", "kick/player": "drops",
-  twitch: "points", "twitch/points": "points", "twitch/drops": "drops/twitch",
+  general: "app", drops: "kick", queue: "kick", player: "kick", "kick/queue": "kick", "kick/player": "kick",
+  "drops/games": "kick", "drops/queue": "kick", "drops/cases": "kick",
+  points: "twitch", "drops/twitch": "twitch", "twitch/points": "twitch", "twitch/drops": "twitch",
 };
-const settingsPath = () => settingsTab === "drops" ? `drops/${settingsStep}` : settingsTab;
+const settingsPath = () => settingsTab;
 function showSettingsTab(path) {
-  path = OLD_SETTINGS[path] || path;
-  let [tab, step] = String(path || "").split("/");
-  if (!document.querySelector(`#settings-tabs [data-tab="${tab}"]`)) tab = "drops";
+  let tab = OLD_SETTINGS[path] || path;
+  if (!document.querySelector(`#settings-tabs [data-tab="${tab}"]`)) tab = "kick";
   settingsTab = tab;
-  if (tab === "drops" && step && document.querySelector(`[data-steppanel="${step}"]`)) settingsStep = step;
-  const toTwitch = tab === "drops" && step === "twitch";  // Twitch has its own part on this tab
   document.querySelectorAll("#settings-tabs [data-tab]").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tab);
     b.setAttribute("aria-selected", b.dataset.tab === tab ? "true" : "false");
   });
   document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== tab));
-  document.querySelectorAll("[data-step]").forEach((b) => {
-    b.classList.toggle("active", b.dataset.step === settingsStep);
-    b.setAttribute("aria-pressed", b.dataset.step === settingsStep ? "true" : "false");
-  });
-  document.querySelectorAll("[data-steppanel]").forEach((p) => p.classList.toggle("hidden", p.dataset.steppanel !== settingsStep));
-  if (tab === "drops") { fillGameSuggestions(); fillFavouriteSuggestions(); }
-  if (toTwitch) $("twitch-goal").scrollIntoView();
+  if (tab === "kick" || tab === "twitch") fillGameSuggestions();
+  if (tab === "twitch") fillFavouriteSuggestions();
   if (tab === "app") loadBackups();
   syncHash();
 }
 document.querySelectorAll("#settings-tabs [data-tab]").forEach((b) => b.addEventListener("click", () => showSettingsTab(b.dataset.tab)));
-document.querySelectorAll("[data-step]").forEach((b) => b.addEventListener("click", () => showSettingsTab(`drops/${b.dataset.step}`)));
 
 // The longer explanation of a setting sits behind an "i" and opens under its row.
 document.querySelectorAll(".set-row[data-more]").forEach((row, n) => {
@@ -194,19 +186,20 @@ document.querySelectorAll(".set-row[data-more]").forEach((row, n) => {
   row.after(more);
 });
 
-// What each step of the overview comes down to with the current settings.
-function renderFlow(settings) {
-  const step = (id, text, off = false) => {
-    $(id).textContent = text;
-    $(id).closest(".step").classList.toggle("off", off);
-  };
-  const games = settings.auto_add_games || [];
-  const queued = (state.items || []).filter((i) => !String(i.id || "").startsWith("farm:") && !i.finished).length;
-  step("step-games", games.length ? `${games.slice(0, 2).join(", ")}${games.length > 2 ? ` and ${games.length - 2} more` : ""} join the queue` : "None chosen", !games.length);
-  step("step-queue", queued ? `${queued} drop${queued === 1 ? "" : "s"}, in your order` : "Empty", !queued);
-  const cases = settings.auto_claim_rewards && settings.farm_reward_cases;
-  step("step-cases", cases ? "When no drop needs watching" : settings.auto_claim_rewards ? "Claimed, not watched for" : "Off", !cases);
+// Kick: what matters most. It stands for three settings.
+const KICK_GOALS = {
+  both: { kick_drops: true, farm_reward_cases: true, auto_claim_rewards: true },
+  drops: { kick_drops: true, farm_reward_cases: false },
+  cases: { kick_drops: false, farm_reward_cases: true, auto_claim_rewards: true },
+};
+function renderKickGoal(settings) {
+  const goal = settings.kick_drops === false ? "cases" : settings.farm_reward_cases && settings.auto_claim_rewards ? "both" : "drops";
+  document.querySelectorAll("[data-kickgoal]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.kickgoal === goal);
+    b.setAttribute("aria-pressed", b.dataset.kickgoal === goal ? "true" : "false");
+  });
 }
+document.querySelectorAll("[data-kickgoal]").forEach((b) => b.addEventListener("click", () => command("update_settings", KICK_GOALS[b.dataset.kickgoal])));
 document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
 
 // ---- state -------------------------------------------------------------------
@@ -1440,7 +1433,7 @@ $("login-finish").onclick = async () => {
 
 function renderSettings() {
   const settings = state.settings || {};
-  // "Your games" are the ones on the games list (Settings, Drops); campaigns you Add always may use any channel.
+  // "Your games" are the ones on the games list (Settings, Twitch); campaigns you Add always may use any channel.
 $("notify-batch").onchange = async () => {
   const result = await command("update_settings", { notify_batch_seconds: Number($("notify-batch").value) });
   if (result.ok) toast("Saved", "Notifications");
@@ -1455,7 +1448,7 @@ document.querySelectorAll("[data-setting]").forEach((input) => { input.checked =
   renderViewerSetting();
   renderNotifyTable(settings);
   renderAutoAdd(settings);
-  renderFlow(settings);
+  renderKickGoal(settings);
   renderGoal(settings);
   $("notify-state").textContent = set.length ? `Saved: ${set.join(" and ")}. Enter a new key to replace one.` : "Nothing set yet";
   if (document.activeElement !== $("farm-channel")) {
@@ -2102,12 +2095,15 @@ loadPush();
 
 // ---- add drops automatically --------------------------------------------------------
 
+// Each site has its own list of games to farm by themselves.
+var GAME_LISTS = [["auto_add_games", "auto-game"], ["twitch_games", "twitch-game"]];
 function renderAutoAdd(settings) {
-  const games = settings.auto_add_games || [];
-  $("auto-games").replaceChildren(...(games.length ? games.map((game) => h("span", { class: "chip" }, game,
-    h("button", { class: "chip-x", "aria-label": `Stop adding ${game}`, title: "Remove",
-      onclick: () => command("update_settings", { auto_add_games: games.filter((g) => g !== game) }) }, "×")))
-    : []));
+  for (const [key, id] of GAME_LISTS) {
+    const games = settings[key] || [];
+    $(`${id}s`).replaceChildren(...games.map((game) => h("span", { class: "chip" }, game,
+      h("button", { class: "chip-x", "aria-label": `Stop farming ${game}`, title: "Remove",
+        onclick: () => command("update_settings", { [key]: games.filter((g) => g !== game) }) }, "×"))));
+  }
   const accounts = state.accounts || [];
   const select = $("auto-account");
   if (document.activeElement !== select) {
@@ -2126,18 +2122,21 @@ async function fillGameSuggestions() {
   $("auto-game-list").replaceChildren(...games.map((g) => h("option", { value: g })));
 }
 
-async function addAutoGame() {
-  const game = $("auto-game-input").value.trim();
-  if (!game) { toast("Add drops automatically", "Type a game's name first, like Rust."); return; }
-  const games = state.settings?.auto_add_games || [];
+async function addAutoGame(key, id) {
+  const input = $(`${id}-input`);
+  const game = input.value.trim();
+  if (!game) { toast("Games to farm by themselves", "Type a game's name first, like Rust."); return; }
+  const games = state.settings?.[key] || [];
   if (!games.some((g) => g.toLowerCase() === game.toLowerCase())) {
-    await command("update_settings", { auto_add_games: [...games, game] });
-    toast("Add drops automatically", `${game}: its drops are added now and whenever new ones appear.`);
+    await command("update_settings", { [key]: [...games, game] });
+    toast("Games to farm by themselves", key === "twitch_games" ? `${game}: its Twitch campaigns are farmed.` : `${game}: its drops are added now and whenever new ones appear.`);
   }
-  $("auto-game-input").value = "";
+  input.value = "";
 }
-$("auto-game-add").addEventListener("click", addAutoGame);
-$("auto-game-input").addEventListener("keydown", (e) => { if (e.key === "Enter") addAutoGame(); });
+for (const [key, id] of GAME_LISTS) {
+  $(`${id}-add`).addEventListener("click", () => addAutoGame(key, id));
+  $(`${id}-input`).addEventListener("keydown", (e) => { if (e.key === "Enter") addAutoGame(key, id); });
+}
 $("auto-account").addEventListener("change", (e) => command("update_settings", { auto_add_account: e.target.value }));
 
 // ---- version, backups --------------------------------------------------------------
