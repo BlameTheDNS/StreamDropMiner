@@ -274,6 +274,7 @@ class TwitchMixin:
         settings["twitch_drops_followed_only"] = bool(getattr(self.config, "twitch_drops_followed_only", False))
         settings["twitch_drops_paused"] = bool(getattr(self.config, "twitch_drops_paused", False))
         settings["twitch_manual"] = [dict(e) for e in self._twitch_manual()]
+        settings["twitch_community_goals"] = bool(getattr(self.config, "twitch_community_goals", False))
         settings["twitch_favourites"] = list(getattr(self.config, "twitch_favourites", []) or [])
         settings["auto_add_games"] = list(getattr(self.config, "auto_add_games", []) or [])
         settings["twitch_bet"] = dict(getattr(self.config, "twitch_bet", {}) or {})
@@ -297,6 +298,7 @@ class TwitchMixin:
                 continue
             miner = TwitchMiner(
                 store, self._twitch_settings, memory=StreakStore(login),
+                on_notify=lambda event, title, message: self._notify(title, message, event=event, platform="twitch"),
                 on_log=lambda message, channel, login=login: self._log(message, "Twitch points", channel, platform="twitch"),
                 on_points=self._twitch_points,
                 on_subs=lambda subs, first: self.add_subscriptions(subs, notify_new=not first),

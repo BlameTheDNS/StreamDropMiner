@@ -198,6 +198,10 @@
                         <c:SettingRow Title="Sit in chat of live channels" Hint="Never types">
                             <ToggleSwitch x:Name="TwitchChatSwitch" Tag="twitch_chat" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />
                         </c:SettingRow>
+                        <c:SettingRow Title="Give to community goals" Hint="Spends your points"
+                                      More="Some channels ask viewers to give points for a shared goal. This gives what the goal still needs, up to the channel's maximum per viewer, and that can be a lot of points.">
+                            <ToggleSwitch x:Name="TwitchGoalsSwitch" Tag="twitch_community_goals" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />
+                        </c:SettingRow>
                         <c:SettingRow Title="Predictions">
                             <Button Click="Predictions_Click" Content="Open" />
                         </c:SettingRow>

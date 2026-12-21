@@ -1496,6 +1496,10 @@ for (const id of ["pt-range", "ph-range"]) {
   $(id).replaceChildren(...(id === "ph-range" ? [...HISTORY_RANGES, ...RANGES] : RANGES).map(([label, days]) => h("option", { value: days }, label)));
   $(id).value = "30";
 }
+const BET_FILTERS = [["NONE", "Always"], ["TOTAL_USERS", "Voters in total"], ["TOTAL_POINTS", "Points in total"],
+  ["DECISION_USERS", "Voters on my side"], ["DECISION_POINTS", "Points on my side"], ["PERCENTAGE_USERS", "Share of voters on my side (%)"],
+  ["ODDS", "Payout of my side (x)"], ["ODDS_PERCENTAGE", "Chance by odds (%)"], ["TOP_POINTS", "Top bet on my side"]];
+$("bet-filter").replaceChildren(...BET_FILTERS.map(([value, label]) => h("option", { value }, label)));
 $("bet-strategy").replaceChildren(...STRATEGIES.map(([value, label]) => h("option", { value }, label)));
 
 const fmt = (n) => Number(n || 0).toLocaleString();
@@ -1709,6 +1713,10 @@ function fillBetSettings() {
   $("bet-gap").value = bet.percentage_gap ?? 20;
   $("bet-delay").value = bet.delay ?? 6;
   $("bet-stealth").checked = !!bet.stealth_mode;
+  $("bet-min").value = bet.minimum_points ?? 0;
+  $("bet-filter").value = bet.filter_by || "NONE";
+  $("bet-where").value = String(bet.filter_where || "GTE").startsWith("L") ? "LTE" : "GTE";
+  $("bet-value").value = bet.filter_value ?? 0;
   fillingBet = false;
   updateBetControls();
 }
@@ -1716,7 +1724,8 @@ function updateBetControls() {
   const strategy = STRATEGIES.find((x) => x[0] === $("bet-strategy").value) || STRATEGIES[0];
   $("bet-help").textContent = strategy[2];
   const on = $("bet-on").checked;
-  for (const id of ["bet-strategy", "bet-percentage", "bet-max", "bet-delay", "bet-stealth"]) $(id).disabled = !on;
+  $("bet-filter-box").classList.toggle("hidden", $("bet-filter").value === "NONE");
+  for (const id of ["bet-strategy", "bet-percentage", "bet-max", "bet-delay", "bet-stealth", "bet-min", "bet-filter", "bet-where", "bet-value"]) $(id).disabled = !on;
   $("bet-gap").disabled = !on || strategy[0] !== "SMART";
 }
 async function saveBet() {
@@ -1728,11 +1737,13 @@ async function saveBet() {
     twitch_bet: {
       strategy: $("bet-strategy").value, percentage: whole("bet-percentage"), max_points: whole("bet-max"),
       percentage_gap: whole("bet-gap"), delay: whole("bet-delay"), stealth_mode: $("bet-stealth").checked,
+      minimum_points: whole("bet-min"), filter_by: $("bet-filter").value, filter_where: $("bet-where").value,
+      filter_value: Math.max(0, Number($("bet-value").value) || 0),
     },
   });
   if (result.ok === false) toast("Not saved", result.error || "");
 }
-for (const id of ["bet-on", "bet-strategy", "bet-percentage", "bet-max", "bet-gap", "bet-delay", "bet-stealth"]) $(id).addEventListener("change", saveBet);
+for (const id of ["bet-on", "bet-strategy", "bet-percentage", "bet-max", "bet-gap", "bet-delay", "bet-stealth", "bet-min", "bet-filter", "bet-where", "bet-value"]) $(id).addEventListener("change", saveBet);
 
 $("pt-range").addEventListener("change", loadPoints);
 $("pf-account").addEventListener("change", renderPointRows);

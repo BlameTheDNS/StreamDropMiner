@@ -60,18 +60,24 @@ EVENTS = {
     "update_available": "New version available",
     "gift_sub": "Twitch gift sub received",
     "points_goal": "Twitch points enough for a reward",
+    "prediction_result": "Twitch prediction won or lost",
+    "twitch_mention": "Someone mentions you in Twitch chat",
+    "twitch_raid": "Twitch raid followed",
+    "twitch_live": "Twitch channel goes live",
+    "twitch_bonus": "Twitch bonus chest claimed",
 }
+QUIET = {"twitch_raid", "twitch_live", "twitch_bonus"}  # these come often: off until switched on
 CHANNELS = ("app", "pwa", "discord", "pushover")  # pwa: push to the page installed as an app (Docker)
 
 
 def routes(config):
-    """{event: {channel: on}}: every event goes everywhere unless switched off in Settings."""
+    """{event: {channel: on}}: every event goes everywhere unless switched off in Settings (QUIET ones the other way around)."""
     saved = getattr(config, "notify_events", None)
     saved = saved if isinstance(saved, dict) else {}
     table = {}
     for event in EVENTS:
         row = saved.get(event) if isinstance(saved.get(event), dict) else {}
-        table[event] = {channel: bool(row.get(channel, True)) for channel in CHANNELS}
+        table[event] = {channel: bool(row.get(channel, event not in QUIET)) for channel in CHANNELS}
     return table
 
 

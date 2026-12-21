@@ -230,6 +230,7 @@ class WinUIBackend(
                     "twitch_bet": dict(getattr(self.config, "twitch_bet", {}) or {}),
                     "twitch_added_drops": list(getattr(self.config, "twitch_added_drops", []) or []),
                     "twitch_drop_order": list(getattr(self.config, "twitch_drop_order", []) or []),
+                    "twitch_community_goals": bool(getattr(self.config, "twitch_community_goals", False)),
                     "twitch_favourites": list(getattr(self.config, "twitch_favourites", []) or []),
                     "twitch_drops_mode": drops_mode({k: getattr(self.config, k, False) for k in TWITCH_SWITCHES}),
                 },
@@ -276,6 +277,8 @@ class WinUIBackend(
                 if isinstance(payload.get(key), list):
                     from core.config import _ids
                     setattr(self.config, key, _ids(payload[key]))
+            if "twitch_community_goals" in payload:
+                self.config.twitch_community_goals = bool(payload["twitch_community_goals"])
             if isinstance(payload.get("twitch_favourites"), list):
                 from core.config import _logins
                 self.config.twitch_favourites = _logins(payload["twitch_favourites"])

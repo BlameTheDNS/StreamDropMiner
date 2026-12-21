@@ -242,6 +242,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <ComboBox x:Name="StrategyBox" HorizontalAlignment="Stretch" Header="Strategy" SelectionChanged="Strategy_Changed" />
                                 <NumberBox x:Name="PercentageBox" Grid.Column="1" Header="Bet this % of your points" Minimum="1" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="BetNumber_Changed" />
@@ -249,6 +250,19 @@
                                 <NumberBox x:Name="GapBox" Grid.Row="1" Header="Smart: it's close when the gap is under %" Minimum="0" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="BetNumber_Changed" />
                                 <NumberBox x:Name="DelayBox" Grid.Row="1" Grid.Column="1" Header="Bet this many seconds before it closes" Minimum="1" Maximum="300" SpinButtonPlacementMode="Compact" ValueChanged="BetNumber_Changed" />
                                 <ToggleSwitch x:Name="StealthSwitch" Grid.Row="1" Grid.Column="2" Header="Stealth (never the top bet)" Toggled="BetSetting_Changed" />
+                                <NumberBox x:Name="MinPointsBox" Grid.Row="2" Header="Only when you have at least (points)" Minimum="0" SpinButtonPlacementMode="Compact" ValueChanged="BetNumber_Changed" />
+                                <ComboBox x:Name="FilterBox" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" Header="Only bet when" SelectionChanged="Strategy_Changed" />
+                                <Grid x:Name="FilterValuePanel" Grid.Row="2" Grid.Column="2" ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="WhereBox" Header="is" SelectionChanged="Strategy_Changed">
+                                        <ComboBoxItem Content="at least" Tag="GTE" />
+                                        <ComboBoxItem Content="at most" Tag="LTE" />
+                                    </ComboBox>
+                                    <NumberBox x:Name="FilterValueBox" Grid.Column="1" VerticalAlignment="Bottom" Minimum="0" ValueChanged="BetNumber_Changed" />
+                                </Grid>
                             </Grid>
                             <TextBlock x:Name="StrategyHelp" Style="{StaticResource Muted}" />
                         </StackPanel>

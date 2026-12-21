@@ -199,7 +199,7 @@ class PredictionTests(unittest.TestCase):
         self.assertEqual("No", m.choose_bet(e, 10_000_000, {**BET, "strategy": "HIGH_ODDS"})[0]["title"])
         self.assertEqual("Yes", m.choose_bet(e, 10_000_000, {**BET, "strategy": "SMART_MONEY"})[0]["title"])
         self.assertEqual(50_000, m.choose_bet(e, 10_000_000, {**BET, "strategy": "NUMBER_1"})[1])
-        self.assertEqual(300, m.choose_bet(e, 10_000_000, {**BET, "strategy": "NUMBER_2", "stealth_mode": True})[1])
+        self.assertIn(m.choose_bet(e, 10_000_000, {**BET, "strategy": "NUMBER_2", "stealth_mode": True})[1], range(295, 300))
 
     def test_skips_tiny_bets_and_minimum_balance(self):
         self.assertIsNone(m.choose_bet(event((80, 20), (1, 1)), 100, BET))
@@ -459,6 +459,71 @@ class FakeHermes:
 
     def close(self):
         pass
+
+
+class OldMinerParityTests(unittest.TestCase):
+    EVENT = {"outcomes": [
+        {"id": "a", "title": "Yes", "total_users": 60, "total_points": 6000, "top_predictors": [{"points": 300}]},
+        {"id": "b", "title": "No", "total_users": 40, "total_points": 2000, "top_predictors": [{"points": 900}]}]}
+
+    def test_only_bet_when(self):
+        base = {"strategy": "MOST_VOTED", "percentage": 5}
+        bet = lambda **extra: m.choose_bet(self.EVENT, 10_000, {**base, **extra})
+        self.assertEqual("a", bet()[0]["id"])
+        self.assertIsNone(bet(filter_by="TOTAL_USERS", filter_where="LTE", filter_value=50))
+        self.assertTrue(bet(filter_by="TOTAL_USERS", filter_where="LTE", filter_value=800))
+        self.assertIsNone(bet(filter_by="ODDS", filter_where="GTE", filter_value=1.5))
+        self.assertTrue(bet(filter_by="PERCENTAGE_USERS", filter_where="GTE", filter_value=60))
+
+    def test_stealth_stays_under_the_top_bet(self):
+        for _ in range(20):
+            amount = m.choose_bet(self.EVENT, 10_000, {"strategy": "MOST_VOTED", "percentage": 5, "stealth_mode": True})[1]
+            self.assertTrue(295 <= amount <= 299)
+
+    def test_a_gap_of_zero_always_follows_the_crowd(self):
+        self.assertEqual("b", m.choose_bet(self.EVENT, 10_000, {"percentage_gap": 25})[0]["id"])
+        self.assertEqual("a", m.choose_bet(self.EVENT, 10_000, {"percentage_gap": 0})[0]["id"])
+
+    def test_no_streak_right_after_the_last_stream(self):
+        miner, _ = make_miner()
+        c = miner.channels["12"]
+        for x in miner.channels.values():
+            x.went_live("b" + x.id)
+            x.streak_done = x is not c
+        c.went_offline()
+        c.went_live("new")
+        self.assertEqual(["shroud", "b0aty"], [x.login for x in miner._pick()])
+        c.offline_at -= m.STREAK_BREAK_SECONDS + 1
+        self.assertEqual("enardo", miner._pick()[0].login)
+
+    def test_community_goals_only_when_on(self):
+        goal = {"id": "g", "title": "Dance", "status": "STARTED", "isInStock": True, "amountNeeded": 1000,
+                "pointsContributed": 200, "perStreamUserMaximumContribution": 500}
+        for settings, expected in (({}, []), ({"twitch_community_goals": True}, [("10", "g", 400)])):
+            miner, _ = make_miner(settings)
+            given = []
+            miner.client.goal_contributions = lambda login: {"g": 100}
+            miner.client.give_to_goal = lambda *args: given.append(args)
+            miner._give_to_goals(miner.channels["10"], [goal])
+            self.assertEqual(expected, given)
+
+    def test_a_mention_is_told_once_a_minute(self):
+        miner, _ = make_miner()
+        told = []
+        miner.on_notify = lambda *args: told.append(args)
+        for _ in range(2):
+            miner._mention(":mantax!m@m.tmi.twitch.tv PRIVMSG #shroud :hey @miranov: hi!")
+        self.assertEqual([("twitch_mention", "mantax mentions you at shroud", "hey @miranov: hi!")], told)
+
+    def test_filter_comes_along_from_run_py(self):
+        from core.config import _bet
+        from core.twitch import importer
+        run = importer.parse_run_py("TwitchChannelPointsMiner(streamer_settings=StreamerSettings(community_goals=True, bet=BetSettings("
+                                    "strategy=Strategy.SMART, minimum_points=20000, filter_condition=FilterCondition("
+                                    "by=OutcomeKeys.TOTAL_USERS, where=Condition.LTE, value=800))))")
+        bet = _bet(run["bet"])
+        self.assertEqual(("TOTAL_USERS", "LTE", 800, 20000), (bet["filter_by"], bet["filter_where"], bet["filter_value"], bet["minimum_points"]))
+        self.assertTrue(run["streamer"]["community_goals"])
 
 
 class LiveConnectionTests(unittest.TestCase):

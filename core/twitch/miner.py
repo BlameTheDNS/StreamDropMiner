@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import json
+import re
+import random
 import secrets
 import socket
 import ssl
@@ -30,6 +32,7 @@ SUBSCRIBE_RETRIES = 5  # Twitch refused a topic: ask again this many times
 POINTS_CHECK_SECONDS = 5 * 60  # ask the watched channels' balance and bonus chest too, next to the live messages
 HERMES_URL = f"wss://hermes.twitch.tv/v1?clientId={tw.CLIENT_ID_WEB}"
 MIN_BET = 10  # Twitch's smallest prediction
+STREAK_BREAK_SECONDS = 30 * 60  # a stream only counts for the streak this long after the last one ended
 DROPS_SYNC_SECONDS = 15 * 60
 DROP_GAMES_SECONDS = 30 * 60  # how long the list of games with drops streams live is kept
 CLAIM_RETRY_SECONDS = 2 * 60  # a fully watched drop that isn't claimed yet: check the inventory this often
@@ -140,15 +143,28 @@ def choose_bet(event, balance, bet):
         outcome = max(outcomes, key=top_points)
     elif strategy.startswith("NUMBER_"):
         index = int(strategy.split("_", 1)[1] or 1) - 1
-        if index >= len(outcomes):
-            return None
-        outcome = outcomes[index]
+        outcome = outcomes[index] if index < len(outcomes) else outcomes[0]
     else:  # SMART: close call -> best odds, clear favourite -> most voted
         gap = abs(share_users(outcomes[0]) - share_users(outcomes[1]))
-        outcome = max(outcomes, key=odds) if gap < int(bet.get("percentage_gap") or 20) else max(outcomes, key=share_users)
+        limit = bet.get("percentage_gap")
+        outcome = max(outcomes, key=odds) if gap < (20 if limit is None else int(limit)) else max(outcomes, key=share_users)
+    # "only bet when": the whole prediction for the totals, the chosen side for the rest
+    measure = {
+        "TOTAL_USERS": lambda: users, "TOTAL_POINTS": lambda: points,
+        "DECISION_USERS": lambda: int(outcome.get("total_users") or 0),
+        "DECISION_POINTS": lambda: int(outcome.get("total_points") or 0),
+        "PERCENTAGE_USERS": lambda: share_users(outcome), "ODDS": lambda: odds(outcome),
+        "ODDS_PERCENTAGE": lambda: 100 / odds(outcome) if odds(outcome) else 0, "TOP_POINTS": lambda: top_points(outcome),
+    }.get(str(bet.get("filter_by") or "NONE").upper())
+    if measure:
+        found, wanted = measure(), float(bet.get("filter_value") or 0)
+        if not {"GT": found > wanted, "LT": found < wanted, "LTE": found <= wanted}.get(
+                str(bet.get("filter_where") or "GTE").upper(), found >= wanted):
+            return None
     amount = min(int(balance * int(bet.get("percentage") or 5) / 100), int(bet.get("max_points") or 50000))
     if bet.get("stealth_mode"):
-        amount = min(amount, top_points(outcome))  # never the top bet on that side
+        if amount >= top_points(outcome):
+            amount = top_points(outcome) - random.randint(1, 5)  # just under the top bet on that side
     if amount < MIN_BET:
         return None
     return outcome, amount
@@ -190,6 +206,7 @@ class Channel:
         self.points_enabled = True
         self.bonus = 0.0  # extra points per minute from a sub (0.2 = 20%)
         self.online = False
+        self.offline_at = None  # monotonic time its last stream ended, when seen
         self.broadcast_id = ""
         self.game = self.game_id = ""
         self.info_at = 0.0
@@ -206,6 +223,8 @@ class Channel:
         self.broadcast_id = broadcast_id or self.broadcast_id
 
     def went_offline(self):
+        if self.online:
+            self.offline_at = time.monotonic()
         self.online = False
         self.playlist, self.info_at = "", 0.0
 
@@ -214,11 +233,13 @@ class TwitchMiner:
     """Runs in its own threads until stop(). Everything it finds goes out through the callbacks."""
 
     def __init__(self, store, settings, on_log, on_points, on_subs, on_status=None, on_drops=None, on_claimed=None,
-                 on_watch=None, on_manual=None, memory=None):
+                 on_watch=None, on_manual=None, memory=None, on_notify=None):
         """store: load() -> {access_token, refresh_token, device_id, user_id, login}, save(dict).
         settings: () -> dict of the twitch_* switches. on_log(message, channel). on_points(login, channel,
         balance, reason, event). on_subs(subs, first_sync). on_status()."""
         self.store, self.settings = store, settings
+        self.on_notify = on_notify or (lambda event, title, message: None)
+        self._mentioned = {}  # channel -> when the last mention there was told
         self.memory = memory  # load()/save(dict): which streaks are done, so a restart doesn't start over
         self._remembered, self._remembered_at = {}, 0.0
         self.on_log, self.on_points, self.on_subs = on_log, on_points, on_subs
@@ -739,6 +760,30 @@ class TwitchMiner:
                 self.on_points(self.login, c.login, balance, "Watch", None)
             if ctx.get("claim_id"):
                 self._claim_bonus(c, ctx["claim_id"])
+            self._give_to_goals(c, ctx.get("goals") or [])
+
+    def _give_to_goals(self, c, goals):
+        """Community goals: give what the channel still asks, up to its maximum per viewer. Off unless switched on."""
+        if not self.settings().get("twitch_community_goals", False):
+            return
+        goals = [g for g in goals if g.get("status") == "STARTED" and g.get("isInStock")]
+        if not goals:
+            return
+        try:
+            given = self._call(self.client.goal_contributions, c.login)
+            for goal in goals:
+                left = int(goal.get("amountNeeded") or 0) - int(goal.get("pointsContributed") or 0)
+                mine = int(goal.get("perStreamUserMaximumContribution") or 0) - given.get(str(goal["id"]), 0)
+                amount = min(left, mine, c.balance or 0)
+                if amount > 0:
+                    self._call(self.client.give_to_goal, c.id, goal["id"], amount)
+                    c.balance -= amount
+                    self._log(f"🎯 {c.name}: gave {amount:,} points to the goal \"{goal.get('title', '')}\".", c)
+                    self.on_points(self.login, c.login, c.balance, "Goal", None)
+        except tw.SignInNeeded:
+            raise
+        except Exception as exc:
+            self._log(f"🎯 {c.name}: couldn't give points to the goal: {exc}", c)
 
     def _handle(self, topic, message):
         name, _, ids = topic.partition(".")
@@ -804,6 +849,7 @@ class TwitchMiner:
             return
         self._log(f"🎁 Claiming the bonus for {c.name}!", c)
         self._call(self.client.claim_points, c.id, claim_id)
+        self.on_notify("twitch_bonus", "Bonus chest claimed", c.name)
 
     def _moment(self, cid, moment_id):
         c = self._channel(cid)
@@ -819,6 +865,7 @@ class TwitchMiner:
             c.went_live("")
             c.info_at = 0.0
             self._log(f"🥳 {c.name} is live!", c)
+            self.on_notify("twitch_live", f"{c.name} is live", f"twitch.tv/{c.login}")
         elif kind == "viewcount" and not c.online:
             c.went_live("")
         elif kind == "stream-down" and c.online:
@@ -837,6 +884,8 @@ class TwitchMiner:
         self._log(f"🎭 Joining raid from {source.name if source else cid} to {raid.get('target_display_name') or raid.get('target_login')}!",
                   source)
         self._call(self.client.join_raid, raid["id"])
+        self.on_notify("twitch_raid", "Raid followed",
+                       f"{source.name if source else cid} to {raid.get('target_display_name') or raid.get('target_login')}")
 
     # ---- predictions -----------------------------------------------------------------------
 
@@ -914,6 +963,7 @@ class TwitchMiner:
         else:
             text, marker = "REFUND", None
         self._log(f"📊 {c.name}: prediction result {text}.", c)
+        self.on_notify("prediction_result", f"Prediction at {c.name}", text)
         if marker:
             balance = (c.balance or 0) + (won if kind == "WIN" else 0)
             c.balance = balance
@@ -1305,11 +1355,13 @@ class TwitchMiner:
         streaks = settings.get("twitch_watch_streaks", True)
         favourites = {login: i for i, login in enumerate(settings.get("twitch_favourites") or [])}
         taken = {c.id for c in manual} | {skip}
+        now = time.monotonic()
         with self._lock:
             live = [c for c in self.channels.values() if c.online and c.points_enabled and c.id not in taken]
 
         def key(c):
-            open_streak = streaks and not c.streak_done and c.watched < STREAK_SECONDS
+            open_streak = (streaks and not c.streak_done and c.watched < STREAK_SECONDS
+                           and (c.offline_at is None or now - c.offline_at > STREAK_BREAK_SECONDS))
             return (0 if open_streak else 1, favourites.get(c.login.lower(), len(favourites)), -c.bonus,
                     -(c.balance or 0), c.login)
 
@@ -1376,6 +1428,18 @@ class TwitchMiner:
         self.client.watch_segments(c.playlist, c.seen, every_segment=for_drops)
         return self.client.minute_watched(c.id, c.login, c.broadcast_id, c.game, c.game_id)
 
+    def _mention(self, line):
+        """Someone wrote @you in a chat; told at most once a minute per channel."""
+        found = re.match(r"(?:@\S+ )?:([^!\s]+)!\S+ PRIVMSG #(\S+) :(.*)", line)
+        if not found:
+            return
+        who, channel, text = found.groups()
+        self._log(f"💬 {who} at {channel}: {text[:300]}", channel)
+        now = time.monotonic()
+        if now - self._mentioned.get(channel, -60) >= 60:
+            self._mentioned[channel] = now
+            self.on_notify("twitch_mention", f"{who} mentions you at {channel}", text[:300])
+
     # ---- chat ----------------------------------------------------------------------------
 
     def _chat_loop(self, gen):
@@ -1423,6 +1487,8 @@ class TwitchMiner:
                         sock.sendall(b"PONG" + line[4:] + b"\r\n")
                     elif b"Login authentication failed" in line:
                         raise OSError("chat sign-in failed")
+                    elif b" PRIVMSG #" in line and f"@{self.login.lower()}".encode() in line.lower():
+                        self._mention(line.decode("utf-8", "replace"))
             except OSError:
                 if sock:
                     sock.close()

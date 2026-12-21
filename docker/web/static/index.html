@@ -153,6 +153,10 @@
             <label>Smart: it's close when the gap is under %<input type="number" id="bet-gap" min="0" max="100"></label>
             <label>Bet this many seconds before it closes<input type="number" id="bet-delay" min="1" max="300"></label>
             <label class="switch-row"><input type="checkbox" id="bet-stealth"> Stealth (never the top bet)</label>
+            <label>Only when you have at least (points)<input type="number" id="bet-min" min="0"></label>
+            <label>Only bet when<select id="bet-filter"></select></label>
+            <label id="bet-filter-box">is
+              <span class="bet-filter"><select id="bet-where"><option value="GTE">at least</option><option value="LTE">at most</option></select><input type="number" id="bet-value" min="0" step="any"></span></label>
           </div>
           <p class="muted" id="bet-help"></p>
         </div>
@@ -474,6 +478,7 @@
         <label class="set-row switch"><span class="set-label">Follow raids</span><input type="checkbox" data-setting="twitch_follow_raids"></label>
         <label class="set-row switch"><span class="set-label">Keep watch streaks<small>Watches new streams first</small></span><input type="checkbox" data-setting="twitch_watch_streaks"></label>
         <label class="set-row switch"><span class="set-label">Sit in chat of live channels<small>Never types</small></span><input type="checkbox" data-setting="twitch_chat"></label>
+        <label class="set-row switch" data-more="Some channels ask viewers to give points for a shared goal. This gives what the goal still needs, up to the channel's maximum per viewer, and that can be a lot of points."><span class="set-label">Give to community goals<small>Spends your points</small></span><input type="checkbox" data-setting="twitch_community_goals"></label>
         <div class="set-row"><div class="set-label">Predictions</div><button data-go="points/predictions">Open</button></div>
       </div>
 

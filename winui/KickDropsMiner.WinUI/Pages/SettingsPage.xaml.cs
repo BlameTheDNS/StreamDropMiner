@@ -711,8 +711,8 @@ public sealed partial class SettingsPage : Page
         ExtensionRow.Hint = Empty(State.ExtensionPath);
     }
 
-    private ToggleSwitch[] TwitchSwitches => [TwitchPointsSwitch, TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch];
-    private ToggleSwitch[] TwitchPointSwitches => [TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch];
+    private ToggleSwitch[] TwitchSwitches => [TwitchPointsSwitch, TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch, TwitchGoalsSwitch];
+    private ToggleSwitch[] TwitchPointSwitches => [TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch, TwitchGoalsSwitch];
     private bool _fillingTwitch;
 
     private async Task LoadTwitchSwitchesAsync()

@@ -502,3 +502,4 @@ tr.clickable:hover { background: var(--surface-2); }
 .slot { padding: 10px 14px; border-radius: 8px; background: color-mix(in srgb, var(--twitch) 9%, transparent); }
 .slot b, .slot span { display: block; }
 #twitch-goal { scroll-margin-top: 12px; }
+.bet-filter { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }

@@ -464,7 +464,8 @@ class PointsMixin:
         """Copy the old miner's switches and bet strategy. Returns the names that were set."""
         streamer, bet = run.get("streamer") or {}, run.get("bet") or {}
         mapping = {"make_predictions": "twitch_predictions", "follow_raid": "twitch_follow_raids",
-                   "watch_streak": "twitch_watch_streaks", "claim_moments": "twitch_bonus_chests"}
+                   "watch_streak": "twitch_watch_streaks", "claim_moments": "twitch_bonus_chests",
+                   "community_goals": "twitch_community_goals"}
         changed = []
         with self._lock:
             for old, new in mapping.items():

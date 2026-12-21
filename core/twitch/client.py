@@ -40,6 +40,8 @@ OPS = {
     "MakePrediction": "b44682ecc88358817009f20e69d75081b1e58825bb40aa53d5dbadcc17c881d8",
     "ViewerDropsDashboard": "d9cae7761dafab85908c85e6683cb4201b449e66ac3bb5e894f15ff12aeafaa7",
     "DropCampaignDetails": "039277bf98f3130929262cc7c6efd9c141ca3749cb6dca442fc8ead9a53f77c1",
+    "UserPointsContribution": "23ff2c2d60708379131178742327ead913b93b1bd6f665517a6d9085b73f661f",
+    "ContributeCommunityPointsCommunityGoal": "5774f0ea5d89587d73021a2e03c3c44777d903840c608754a1be519f51e37bb6",
     "Inventory": "3ab317a5753b25125f47d4ce962ebe928ff4e85047b77508340c94ebc20b6230",
     "DropsPage_ClaimDropRewards": "3b8a08f5a35dc95d7de229dea731a106a9aa9fa2e84c8f693fd159943f273e4f",
 }
@@ -296,7 +298,8 @@ class TwitchClient:
                 out[login] = {"balance": points.get("balance"), "claim_id": dig(points, "availableClaim", "id"),
                               "points_enabled": settings.get("isEnabled", True) is not False,
                               "bonus": sum(float(m.get("factor") or 0) for m in points.get("activeMultipliers") or []
-                                           if isinstance(m, dict))}
+                                           if isinstance(m, dict)),
+                              "goals": [g for g in settings.get("goals") or [] if isinstance(g, dict)]}
         return out
 
     # Twitch's own rewards every channel can switch on; the rest are the channel's custom rewards.
@@ -356,6 +359,19 @@ class TwitchClient:
 
     def claim_points(self, channel_id, claim_id):
         self.gql("ClaimCommunityPoints", {"input": {"channelID": channel_id, "claimID": claim_id}})
+
+    def goal_contributions(self, login):
+        """{goal id: points this account gave it this stream}."""
+        data = self.gql("UserPointsContribution", {"channelLogin": login})
+        found = dig(data, "user", "channel", "self", "communityPoints", "goalContributions") or []
+        return {str(dig(g, "goal", "id")): int(g.get("userPointsContributedThisStream") or 0) for g in found}
+
+    def give_to_goal(self, channel_id, goal_id, points):
+        data = self.gql("ContributeCommunityPointsCommunityGoal", {"input": {
+            "amount": int(points), "channelID": channel_id, "goalID": goal_id, "transactionID": secrets.token_hex(16)}})
+        error = (data.get("contributeCommunityPointsCommunityGoal") or {}).get("error")
+        if error:
+            raise TwitchError((error.get("code") if isinstance(error, dict) else str(error)) or "Twitch refused it")
 
     def claim_moment(self, moment_id):
         self.gql("CommunityMomentCallout_Claim", {"input": {"momentID": moment_id}})

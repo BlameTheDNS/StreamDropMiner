@@ -67,7 +67,9 @@ def _recent_ids(value):
 
 
 BET_DEFAULTS = {"strategy": "SMART", "percentage": 5, "percentage_gap": 20, "max_points": 50000,
-                "minimum_points": 0, "stealth_mode": True, "delay_mode": "FROM_END", "delay": 6}
+                "minimum_points": 0, "stealth_mode": True, "delay_mode": "FROM_END", "delay": 6,
+                # only bet when: filter_by (NONE or the old miner's names) GTE/LTE/GT/LT filter_value
+                "filter_by": "NONE", "filter_where": "GTE", "filter_value": 0.0}
 
 
 def _bet(value):
@@ -79,6 +81,9 @@ def _bet(value):
             if isinstance(default, bool):
                 if isinstance(got, bool):
                     result[key] = got
+            elif isinstance(default, float):
+                if isinstance(got, (int, float)) and not isinstance(got, bool) and got >= 0:
+                    result[key] = float(got)
             elif isinstance(default, int):
                 if isinstance(got, (int, float)) and not isinstance(got, bool) and got >= 0:
                     result[key] = int(got)
@@ -133,6 +138,7 @@ SETTINGS = {
     "twitch_added_drops": ([], _ids),  # campaigns added on Browse drops: farmed first, on any channel
     "twitch_drop_order": ([], _ids),  # your priority order of Twitch campaigns (the arrows on the Main menu)
     "twitch_drops_followed_only": (False, _flag),
+    "twitch_community_goals": (False, _flag),  # give points to a channel's community goals
     "twitch_favourites": ([], _logins),  # channels watched for points before the others
     "twitch_drops_paused": (False, _flag),
     "twitch_reward_alerts": ([], _as_is),  # [{account, channel, reward_id, title, cost, notified}]: tell me at this many points

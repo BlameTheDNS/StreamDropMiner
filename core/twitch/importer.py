@@ -281,6 +281,10 @@ def parse_run_py(text):
             for kw in node.keywords:
                 if kw.arg in BET_KEYS and kw.arg != "filter_condition":
                     result["bet"][kw.arg] = _literal(kw.value)
+                elif kw.arg == "filter_condition" and isinstance(kw.value, ast.Call):
+                    for part in kw.value.keywords:
+                        if part.arg in ("by", "where", "value"):
+                            result["bet"][f"filter_{part.arg}"] = _literal(part.value)
         elif name == "Streamer" and node.args:
             channel = _literal(node.args[0])
             if isinstance(channel, str):
