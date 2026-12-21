@@ -3,6 +3,9 @@
 set -e
 
 mkdir -p "$KDM_DATA_DIR" "$HOME"
+# The lite image has no Chrome, so no screen or viewer either.
+[ "${KDM_LITE:-0}" = "1" ] && exec python /app/docker/web/server.py
+
 rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
 
 Xvfb :99 -screen 0 "${KDM_SCREEN:-1600x900x24}" -nolisten tcp -ac >/tmp/xvfb.log 2>&1 &

@@ -196,6 +196,36 @@ jobs:
         if: always()
         run: docker logs kdm || true
 
+      # The lite image: no Chrome anywhere, and it still runs.
+      - name: Build lite
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: lite
+          load: true
+          tags: kdm:lite
+          build-args: KDM_VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha,scope=lite
+          cache-to: type=gha,mode=max,scope=lite
+
+      - name: Lite smoke test
+        run: |
+          docker run -d --name lite -p 8081:8080 -e KDM_WEB_PASSWORD=smoketest kdm:lite
+          for i in $(seq 1 30); do curl -fsS http://localhost:8081/healthz | grep -q true && break; sleep 2; done
+          curl -fsS -u admin:smoketest http://localhost:8081/api/info | grep -q '"lite":true'
+          curl -fsS -u admin:smoketest -X POST -d '{}' http://localhost:8081/api/command/state | grep -q '"light_mode_available":true'
+          curl -fsS -u admin:smoketest -X POST -d '{}' http://localhost:8081/api/command/start_login | grep -q '"ok":false'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8081/login-helper.zip)" = 401
+          curl -fsS -u admin:smoketest -o helper.zip http://localhost:8081/login-helper.zip
+          unzip -l helper.zip | grep -q manifest.json
+          if docker exec lite sh -c "command -v google-chrome || command -v Xvfb"; then exit 1; fi
+          docker image ls kdm
+
+      - name: Lite container log
+        if: always()
+        run: docker logs lite || true
+
       - name: Image tags
         id: meta
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -213,6 +243,30 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lite image tags
+        id: lite
+        if: steps.meta.outcome == 'success'
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: suffix=-lite
+          tags: |
+            type=ref,event=pr
+            type=edge,branch=main
+
+      - name: Push lite (:pr-N-lite or :edge-lite)
+        if: steps.meta.outcome == 'success'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: lite
+          push: true
+          tags: ${{ steps.lite.outputs.tags }}
+          labels: ${{ steps.lite.outputs.labels }}
+          build-args: KDM_VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha,scope=lite
 
       - name: Push (:pr-N or :edge)
         if: steps.meta.outcome == 'success'

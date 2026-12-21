@@ -746,7 +746,6 @@ function twitchCampaignStatus(c) {
 
 function twitchDropRow(c, account) {
   const [status, kind] = twitchCampaignStatus(c);
-  const watchable = c.drops.filter((d) => !d.subs);
   const claimed = c.drops.filter((d) => d.claimed).length;
   const open = c.drops.filter(isOpen);
   const next = open.find((d) => d.current < d.required) || open[0];
@@ -760,14 +759,12 @@ function twitchDropRow(c, account) {
       c.watching ? `on ${c.watching}` : kind === "claimed" || kind === "warn" || status === "In progress" || (upcoming && c.starts_at) || (c.drops.some(isOpen) && !c.priority) ? "" : status,
       upcoming && c.starts_at ? `starts ${startsLabel(c.starts_at)}` : c.ends_at ? `ends ${shortDate(c.ends_at)}` : "", account],
     percent: next && next.current > 0 ? next.current * 100 / next.required : null,
-    action: link || twitchAddButton(c, kind),
+    action: link ? h("span", { class: "drop-actions" }, link, twitchAddButton(c, kind)) : twitchAddButton(c, kind),
     more: [...c.drops.map((d) => rewardLine({
       image: d.benefits?.[0]?.image, name: d.name, color: "--twitch", done: d.claimed || (d.required > 0 && d.current >= d.required),
       note: d.claimed ? "Claimed" : d.subs ? `needs ${plural(d.subs, "sub")}` : `${d.current} / ${d.required} min`,
       percent: d.subs || d.claimed ? null : d.required ? d.current * 100 / d.required : 0,
-    })), h("p", { class: "muted small" }, `Channels: ${channels}`),
-    // linking comes first, but a campaign can be added before that too
-    link && watchable.length ? h("div", { class: "row-buttons" }, twitchAddButton(c, kind)) : null],
+    })), h("p", { class: "muted small" }, `Channels: ${channels}`)],
   });
 }
 
@@ -1298,6 +1295,7 @@ let info = { vnc: true, vnc_url: "", vnc_token: "" };
 fetch("api/info").then((r) => r.json()).then((data) => {
   info = data;
   $("nav-version").textContent = info.version ? (info.version.startsWith("dev") ? info.version : `v${info.version}`) : "";
+  $("kick-player").classList.toggle("hidden", !!info.lite);
   $("quality").disabled = !!info.low_bandwidth;
   $("quality-note").textContent = info.low_bandwidth
     ? "Fixed at 160p. Set KDM_LOW_BANDWIDTH=0 on the container to choose."
@@ -1314,7 +1312,7 @@ function vncUrl() {
 }
 
 function loginStep(step, message = "") {
-  for (const id of ["login-form", "login-code-form", "login-busy", "login-viewer"]) $(id).classList.toggle("hidden", id !== step);
+  for (const id of ["login-form", "login-paste-form", "login-code-form", "login-busy", "login-viewer"]) $(id).classList.toggle("hidden", id !== step);
   if (step === "login-viewer") {
     $("login-viewer-message").textContent = message;
     $("login-vnc").href = vncUrl();
@@ -1334,12 +1332,14 @@ function closeLogin() {
   login = null;
   $("login").classList.add("hidden");
   $("login-password").value = "";
+  $("login-paste").value = "";
   loginError("");
 }
 
 async function startLogin(accountId = null) {
   loginError("");
   $("login").classList.remove("hidden");
+  if (info.lite) { login = { account_id: accountId }; loginStep("login-paste-form"); $("login-paste").focus(); return; }
   loginStep("login-busy", "Opening Kick in the container…");
   const result = await command("start_login", accountId ? { account_id: accountId } : {});
   if (!result.ok) { closeLogin(); return; }
@@ -1385,11 +1385,25 @@ $("login-code-form").onsubmit = async (event) => {
   loginStep("login-busy", "Checking the code…");
   handleLoginResult(await command("login_code", { ...login, code: $("login-code").value }), "login-code-form");
 };
+$("login-use-paste").onclick = () => { loginError(""); loginStep("login-paste-form"); $("login-paste").focus(); };
+$("login-paste-form").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!login) return;
+  const opened = login;
+  loginError("");
+  loginStep("login-busy", "Checking the login with Kick…");
+  const result = await command("login_with_code", { code: $("login-paste").value, account_id: login.account_id || null });
+  $("login-paste").value = "";
+  if (!result.ok) { loginStep("login-paste-form"); loginError(result.error); return; }
+  if (opened.login_id) command("cancel_login", opened);  // the container's own sign-in browser isn't needed anymore
+  toast("Account saved", result.account_name || "");
+  closeLogin();
+};
 $("login-enter-code").onclick = () => loginStep("login-code-form");
 $("login-use-viewer").onclick = () => loginStep("login-viewer", "Sign in to Kick in the container's browser:");
 for (const button of document.querySelectorAll(".login-cancel")) {
   button.onclick = async () => {
-    if (login) await command("cancel_login", login);
+    if (login?.login_id) await command("cancel_login", login);
     closeLogin();
   };
 }

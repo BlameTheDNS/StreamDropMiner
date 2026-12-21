@@ -10,8 +10,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
+try:
+    from selenium.webdriver.common.by import By
+    from selenium.webdriver.common.keys import Keys
+except ImportError:  # the lite Docker image signs in with a login code instead
+    By = Keys = None
 
 LOGIN_BUTTON = "button[data-testid='login']"
 USER_FIELD = "input[name='emailOrUsername']"

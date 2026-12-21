@@ -53,6 +53,22 @@ The login is saved in `/data`, like the Windows app saves it in
 `%LOCALAPPDATA%\KickDropsMiner`. Set `KDM_VNC=0` to turn the container's browser
 viewer off.
 
+## The lite image
+
+`ghcr.io/blamethedns/streamdropminer:lite` leaves out Chrome, the virtual screen and the browser
+viewer, so it's a lot smaller. It watches and claims the way light mode does. Twitch works the same.
+
+What you give up:
+
+- **No Chrome to fall back to.** When Kick stops counting light mode for a drop, the normal image switches
+  to Chrome; lite tells you and keeps trying.
+- **Kick sign-in needs a login code.** Accounts → Add Kick account has a small browser extension that copies
+  your Kick login from your own Chrome, Edge or Brave. Paste the code and you're in. Or restore a backup from
+  the normal image. When Kick's login expires, copy a new code.
+
+It uses the same `/data` and `/backups`, so you can switch between the two by changing the tag. You
+don't need `shm_size` for it.
+
 ## What is saved, and what isn't
 
 - **Your Kick email, password and 2FA code are never saved.** The sign-in form types them straight into Kick's own sign-in page in the container's browser. They are not written to disk or to the log, and that browser is closed and its profile deleted after signing in.

@@ -471,13 +471,16 @@ tr.clickable:hover { background: var(--surface-2); }
 .drop-text b { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .drop-text small { display: block; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .drop-row > summary > .bar { flex: none; width: 120px; }
-.drop-row > summary > button, .drop-row > summary > .button { flex: none; min-width: 112px; white-space: nowrap; }
+.drop-actions { display: flex; gap: 8px; flex: none; }
+.drop-row > summary > button, .drop-actions > * { flex: none; min-width: 112px; white-space: nowrap; }
+.drop-actions > button { min-width: 84px; }
 .drop-more-info { padding: 0 0 14px 54px; max-width: 620px; }
 .drop-more-info p { margin: 10px 0 0; }
 @media (max-width: 760px) {
   .drop-row > summary { gap: 10px; flex-wrap: wrap; padding: 8px 0; position: relative; }
   .drop-text { flex: 1 1 calc(100% - 190px); }
   .drop-row > summary > .bar { order: 5; width: 100%; margin: 0; }
-  .drop-row > summary > button, .drop-row > summary > .button { min-width: 0; padding: 7px 10px; font-size: 13px; }
+  .drop-row > summary > button, .drop-actions > * { min-width: 0; padding: 7px 10px; font-size: 13px; }
+  .drop-actions { order: 4; width: 100%; padding-left: 46px; }
   .drop-more-info { padding-left: 0; }
 }

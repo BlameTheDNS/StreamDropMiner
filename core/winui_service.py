@@ -126,6 +126,7 @@ class WinUIBackend(
             "remove_account": self.remove_account,
             "rename_account": self.rename_account,
             "start_login": self.start_login,
+            "login_with_code": self.login_with_code,
             "login_password": self.login_password,
             "login_code": self.login_code,
             "finish_login": self.finish_login,

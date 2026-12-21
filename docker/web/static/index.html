@@ -283,6 +283,21 @@
             <button class="primary" type="submit">Sign in</button>
             <button type="button" class="login-cancel">Cancel</button>
             <button type="button" class="link" id="login-use-viewer">Use the browser viewer instead</button>
+            <button type="button" class="link" id="login-use-paste">Use a login code instead</button>
+          </div>
+        </form>
+        <form class="login-step hidden" id="login-paste-form">
+          <ol class="steps">
+            <li>Get the <a href="login-helper.zip" download>login helper</a>, a small browser extension, and unzip it. You only do this once.</li>
+            <li>In Chrome, Edge or Brave open <code>chrome://extensions</code>, turn on Developer mode, press Load unpacked and choose the unzipped folder.</li>
+            <li>Sign in to <a href="https://kick.com" target="_blank" rel="noopener">Kick</a> in that browser, click the extension and copy the login code.</li>
+          </ol>
+          <label class="field">Login code
+            <input id="login-paste" type="password" autocomplete="off" placeholder="SDM1:..." required></label>
+          <p class="muted small">The code is your Kick login, so don't share it. Your password isn't in it. Don't sign out of Kick in that browser: that ends this login too.</p>
+          <div class="row">
+            <button class="primary" type="submit">Add account</button>
+            <button type="button" class="login-cancel">Cancel</button>
           </div>
         </form>
         <form class="login-step hidden" id="login-code-form">
@@ -399,6 +414,7 @@
           <div class="set-row"><div class="set-label">Change the order</div><button data-go="main">Main menu</button></div>
         </div>
 
+        <div id="kick-player">
         <h3>Kick player</h3>
         <label class="set-row switch" data-more="Switches a drop to the Chrome player when Kick stops counting it. Kick counts one stream per account, so don't watch Kick on the same account elsewhere (or in a second miner) meanwhile.">
           <span class="set-label">Light mode<small>Watches without Chrome and without video</small></span><input type="checkbox" data-setting="light_mode"></label>
@@ -415,6 +431,7 @@
         <div class="set-row">
           <div class="set-label">Watch along</div>
           <div class="row-buttons"><button id="hide-session">Hide again</button><button id="view-session">View session</button></div>
+        </div>
         </div>
       </div>
 

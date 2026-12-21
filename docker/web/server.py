@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import collections
 import hmac
+import io
 import json
 import mimetypes
 import os
@@ -28,6 +29,7 @@ import sys
 import threading
 import time
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlparse
 
@@ -37,6 +39,7 @@ if APP_DIR not in sys.path:
     sys.path.insert(0, APP_DIR)
 
 from core import backup  # noqa: E402
+from core.browser import chrome_available  # noqa: E402
 from core.winui_service import WinUIBackend  # noqa: E402
 
 HOST = os.environ.get("KDM_WEB_HOST", "0.0.0.0")
@@ -52,7 +55,9 @@ VNC_INTERNAL = ("127.0.0.1", 6080)
 # Some browsers do not send the page's password with a WebSocket; the viewer link
 # carries this random key instead (new on every start).
 VNC_TOKEN = secrets.token_urlsafe(24)
-VNC_ENABLED = os.environ.get("KDM_VNC", "1") == "1"
+LITE = not chrome_available()  # the lite image: no Chrome, so no viewer either
+VNC_ENABLED = os.environ.get("KDM_VNC", "1") == "1" and not LITE
+HELPER_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "login-helper")
 
 MAX_BODY = 300 * 1024 * 1024  # a zip of the old Twitch miner's folder, base64 in JSON
 
@@ -61,7 +66,7 @@ ALLOWED_COMMANDS = {
     "state", "cached_drops", "add_manual", "edit_manual", "fetch_drops", "add_campaign",
     "add_campaigns", "check_accounts", "move_item", "test_notification", "view_session", "remove", "delete_finished", "start_queue", "stop_queue", "skip_creator",
     "remove_account", "rename_account", "start_login", "finish_login", "cancel_login",
-    "login_password", "login_code",
+    "login_password", "login_code", "login_with_code",
     "update_settings", "sync_progress", "reward_history", "drop_history",
     "points_overview", "points_channel", "points_predictions", "subscriptions", "twitch_import",
     "twitch_login_start", "twitch_login_cancel", "twitch_remove_account", "twitch_rename_account", "remove_twitch_link", "twitch_drops",
@@ -347,10 +352,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._events()
         if path.startswith("/api/backups/"):
             return self._download(backup.path_of(unquote(path[len("/api/backups/"):])))
+        if path == "/login-helper.zip":
+            return self._login_helper()
         if path == "/api/release-notes":
             return self._send_json(200, {"notes": release_notes()})
         if path == "/api/info":
-            return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_token": VNC_TOKEN, "password": bool(PASSWORD),
+            return self._send_json(200, {"lite": LITE, "vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_token": VNC_TOKEN, "password": bool(PASSWORD),
                                           "low_bandwidth": LOW_BANDWIDTH,
                                           "version": os.environ.get("KDM_VERSION", "dev"),
                                           "latest": UPDATES.latest})
@@ -443,6 +450,19 @@ class Handler(BaseHTTPRequestHandler):
             pass
         finally:
             upstream.close()
+
+    def _login_helper(self):
+        """The browser extension that copies a Kick login, as a zip."""
+        packed = io.BytesIO()
+        with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name in sorted(os.listdir(HELPER_DIR)):
+                archive.write(os.path.join(HELPER_DIR, name), f"streamdrop-login-helper/{name}")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Disposition", 'attachment; filename="streamdrop-login-helper.zip"')
+        self.send_header("Content-Length", str(packed.tell()))
+        self.end_headers()
+        self.wfile.write(packed.getvalue())
 
     def _download(self, path):
         if not path:
