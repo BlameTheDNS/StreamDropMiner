@@ -106,6 +106,7 @@ SETTINGS = {
     "pushover_token": ("", _text),
     "profile_account": ("", _text),  # whose level and streak the menu shows ("" = the first)
     "close_to_tray": (True, _flag),
+    "auto_backup": ("off", _text),  # off, day or week: full backups to the backup folder
     "auto_claim_rewards": (True, _flag),  # Kick's daily, weekly and event reward cases
     "farm_reward_cases": (True, _flag),  # watch for reward cases when no drop needs watching
     "farm_channel": ("", _text),  # favourite channel for that ("" = top live stream)

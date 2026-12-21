@@ -10,11 +10,19 @@ import tempfile
 import threading
 import time
 
-import undetected_chromedriver as uc
+try:
+    import undetected_chromedriver as uc
+except ImportError:  # the lite Docker image: everything runs without Chrome
+    uc = None
 
 from utils.helpers import CHROME_DATA_DIR, CHROME_TEMP_DIR, cookie_file_for_account, cookie_file_for_domain
 
 ENGINE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def chrome_available():
+    """False in the lite Docker image, which has no Chrome to fall back to."""
+    return uc is not None
 
 
 # ---- logins (cookie files) ---------------------------------------------------------------------
@@ -296,6 +304,8 @@ def make_chrome_driver(headless=True, visible_width=1280, visible_height=800, dr
     player: Chrome cannot open one profile twice. Neither: the old shared chrome_data folder.
     """
     global _last_good_variant
+    if not chrome_available():
+        raise RuntimeError("The lite image has no Chrome.")
     throwaway = None
     if temporary_profile:
         os.makedirs(CHROME_TEMP_DIR, exist_ok=True)

@@ -1,609 +1,339 @@
-using System.Collections.ObjectModel;
 using System.Text.Json;
+using KickDropsMiner_WinUI.Controls;
 using KickDropsMiner_WinUI.Models;
 using KickDropsMiner_WinUI.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 
 namespace KickDropsMiner_WinUI.Pages;
 
+/// <summary>Browse drops: Kick's and Twitch's campaigns, grouped by what they're doing (same as the Docker page).</summary>
 public sealed partial class AboutPage : Page
 {
-    private readonly ObservableCollection<CampaignItem> _campaigns = [];
-    private readonly ObservableCollection<CampaignItem> _expiredCampaigns = [];
-    private readonly ObservableCollection<CampaignItem> _upcomingCampaigns = [];
-    private readonly ObservableCollection<UpcomingGroup> _upcomingGroups = [];
-    private readonly ObservableCollection<string> _series = [];
+    private readonly List<CampaignItem> _campaigns = [];
     private readonly DispatcherQueue _dispatcherQueue;
+    private readonly DispatcherQueueTimer _follow;
 
     public AboutPage()
     {
         InitializeComponent();
         _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
-        CampaignList.ItemsSource = _campaigns;
-        ExpiredCampaignList.ItemsSource = _expiredCampaigns;
-        UpcomingCampaignList.ItemsSource = _upcomingGroups;
-        SeriesPicker.ItemsSource = _series;
+        DropEntry.DarkTheme = ActualTheme == ElementTheme.Dark;
+        // the theme is only known once the page is on screen
+        Loaded += (_, _) => FollowTheme();
+        ActualThemeChanged += (_, _) => FollowTheme();
         AccountPicker.ItemsSource = AppServices.State.Accounts;
         if (AppServices.State.Accounts.Count > 0)
         {
             AccountPicker.SelectedIndex = 0;
         }
+        // the groups follow the queue: draw again when what's queued or watched changes
+        _follow = _dispatcherQueue.CreateTimer();
+        _follow.Interval = TimeSpan.FromSeconds(1);
+        _follow.Tick += (_, _) =>
+        {
+            if (_campaigns.Count > 0 && QueueMark() != _drawnFor)
+            {
+                RenderKick();
+            }
+        };
+        _follow.Start();
         AppServices.Bridge.EventReceived += Bridge_EventReceived;
-        Unloaded += (_, _) => AppServices.Bridge.EventReceived -= Bridge_EventReceived;
         AppServices.State.PageEvent += State_PageEvent;
-        Unloaded += (_, _) => AppServices.State.PageEvent -= State_PageEvent;
+        Unloaded += (_, _) =>
+        {
+            _follow.Stop();
+            AppServices.Bridge.EventReceived -= Bridge_EventReceived;
+            AppServices.State.PageEvent -= State_PageEvent;
+        };
         _ = AutoRefreshAsync();
     }
 
-    // Opening Browse drops shows the saved list at once and fetches the latest from Kick
-    // (a direct API call), unless that was done less than a minute ago.
-    private static DateTime _lastFetch = DateTime.MinValue;
-    private static bool _fetching;
-
-    private async Task AutoRefreshAsync()
+    private void FollowTheme()
     {
-        await LoadCachedDropsAsync();
-        if (!_fetching && DateTime.UtcNow - _lastFetch > TimeSpan.FromMinutes(1))
+        var dark = ActualTheme == ElementTheme.Dark;
+        if (DropEntry.DarkTheme != dark)
         {
-            Refresh_Click(this, new Microsoft.UI.Xaml.RoutedEventArgs());
+            DropEntry.DarkTheme = dark;
+            RenderKick();
+            RenderTwitch();
         }
     }
 
-    private async void Refresh_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-    {
-        if (_fetching)
-        {
-            return;
-        }
-        _fetching = true;
-        try
-        {
-            await RefreshAsync();
-        }
-        finally
-        {
-            _fetching = false;
-        }
-    }
-
-    private async Task RefreshAsync()
-    {
-        await LoadCachedDropsAsync();
-        StatusText.Text = _campaigns.Count + _expiredCampaigns.Count > 0
-            ? $"Showing {_campaigns.Count} active and {_expiredCampaigns.Count} expired cached drop(s). Updating..."
-            : "Loading Kick drops...";
-        LoadProgress.IsActive = true;
-        LoadProgress.Visibility = Visibility.Visible;
-        LoadBar.Value = 0;
-        LoadBar.Visibility = Visibility.Visible;
-
-        var result = await AppServices.Bridge.SendCommandAsync("fetch_drops");
-        _lastFetch = DateTime.UtcNow;
-        LoadProgress.IsActive = false;
-        LoadProgress.Visibility = Visibility.Collapsed;
-        LoadBar.Visibility = Visibility.Collapsed;
-        if (!result.HasValue)
-        {
-            StatusText.Text = "Could not load drops.";
-            return;
-        }
-
-        if (result.Value.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String)
-        {
-            StatusText.Text = error.GetString() ?? "Could not load drops.";
-            return;
-        }
-
-        if (!result.Value.TryGetProperty("campaigns", out var campaigns) || campaigns.ValueKind != JsonValueKind.Array)
-        {
-            StatusText.Text = "No campaigns found.";
-            return;
-        }
-
-        var currentIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var campaign in campaigns.EnumerateArray())
-        {
-            var id = ReadString(campaign, "id");
-            if (!string.IsNullOrWhiteSpace(id))
-            {
-                currentIds.Add(id);
-            }
-            AddOrUpdateCampaign(campaign);
-        }
-        MoveMissingActiveCampaignsToExpired(currentIds);
-
-        UpdateCampaignCounts();
-    }
-
-    private async Task LoadCachedDropsAsync()
-    {
-        var cached = await AppServices.Bridge.SendCommandAsync("cached_drops");
-        if (!cached.HasValue
-            || !cached.Value.TryGetProperty("campaigns", out var campaigns)
-            || campaigns.ValueKind != JsonValueKind.Array)
-        {
-            return;
-        }
-
-        _campaigns.Clear();
-        _expiredCampaigns.Clear();
-        _upcomingCampaigns.Clear();
-        foreach (var campaign in campaigns.EnumerateArray())
-        {
-            AddOrUpdateCampaign(campaign);
-        }
-    }
-
-    private void Bridge_EventReceived(JsonElement eventElement)
-    {
-        if (!eventElement.TryGetProperty("type", out var typeElement))
-        {
-            return;
-        }
-
-        var type = typeElement.GetString();
-        _dispatcherQueue.TryEnqueue(() =>
-        {
-            if (type == "drops_begin")
-            {
-                LoadBar.Value = 0;
-                LoadBar.Visibility = Visibility.Visible;
-                StatusText.Text = "Loading Kick drops...";
-            }
-            else if (type == "drops_campaign" && eventElement.TryGetProperty("campaign", out var campaign))
-            {
-                AddOrUpdateCampaign(campaign);
-                var loaded = ReadInt(eventElement, "loaded");
-                var total = Math.Max(loaded, ReadInt(eventElement, "total"));
-                LoadBar.Value = total > 0 ? Math.Min(100, loaded * 100.0 / total) : 0;
-                StatusText.Text = $"Loaded {loaded} of {total} drop(s)...";
-            }
-            else if (type == "drops_end")
-            {
-                LoadBar.Value = 100;
-                UpdateCampaignCounts();
-            }
-            else if (type == "drops_error")
-            {
-                StatusText.Text = ReadString(eventElement, "message");
-            }
-        });
-    }
-
-    private void AddOrUpdateCampaign(JsonElement campaign)
-    {
-        var item = ToCampaignItem(campaign);
-        var active = _campaigns.FirstOrDefault(c => c.Id == item.Id && !string.IsNullOrWhiteSpace(item.Id));
-        var expired = _expiredCampaigns.FirstOrDefault(c => c.Id == item.Id && !string.IsNullOrWhiteSpace(item.Id));
-        if (active is not null)
-        {
-            _campaigns.Remove(active);
-        }
-        if (expired is not null)
-        {
-            _expiredCampaigns.Remove(expired);
-        }
-        var upcoming = _upcomingCampaigns.FirstOrDefault(c => c.Id == item.Id && !string.IsNullOrWhiteSpace(item.Id));
-        if (upcoming is not null)
-        {
-            _upcomingCampaigns.Remove(upcoming);
-        }
-
-        if (item.IsExpired)
-        {
-            _expiredCampaigns.Add(item);
-        }
-        else if (item.IsUpcoming)
-        {
-            InsertByStart(item);
-        }
-        else if (item.IsClaimed)
-        {
-            _campaigns.Add(item);
-        }
-        else
-        {
-            // claimed ones stay at the bottom
-            var firstClaimed = _campaigns.Select((c, i) => (c, i)).FirstOrDefault(x => x.c.IsClaimed);
-            if (firstClaimed.c is null)
-            {
-                _campaigns.Add(item);
-            }
-            else
-            {
-                _campaigns.Insert(firstClaimed.i, item);
-            }
-        }
-        RefreshSeries();
-        UpdateCampaignCounts();
-    }
-
-    private void CampaignList_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        AddSelectedButton.IsEnabled = CampaignList.SelectedItems.OfType<CampaignItem>().Any(c => c.CanAdd);
-        AddSeriesButton.IsEnabled = SeriesPicker.SelectedItem is string || CampaignList.SelectedItems.Count > 0;
-    }
-
-    private void SeriesPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        AddSeriesButton.IsEnabled = SeriesPicker.SelectedItem is string || CampaignList.SelectedItems.Count > 0;
-    }
-
-    private void RefreshSeries()
-    {
-        var selected = SeriesPicker.SelectedItem as string;
-        var games = _campaigns.Concat(_upcomingCampaigns)
-            .Select(c => c.Game)
-            .Where(game => !string.IsNullOrWhiteSpace(game))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(game => game)
-            .ToArray();
-
-        _series.Clear();
-        foreach (var game in games)
-        {
-            _series.Add(game);
-        }
-
-        if (!string.IsNullOrWhiteSpace(selected) && _series.Contains(selected))
-        {
-            SeriesPicker.SelectedItem = selected;
-        }
-    }
-
-    private static CampaignItem ToCampaignItem(JsonElement campaign)
-    {
-        var endsAt = ReadString(campaign, "ends_at");
-        var startsAt = ReadString(campaign, "starts_at");
-        var expired = ReadBool(campaign, "is_expired", false) || HasEnded(endsAt);
-        var upcoming = !expired && HasNotStarted(startsAt, ReadBool(campaign, "has_started", true));
-        var rewards = ReadString(campaign, "rewards");
-        var item = new CampaignItem
-        {
-            Id = ReadString(campaign, "id"),
-            Name = ReadString(campaign, "name"),
-            Game = ReadString(campaign, "game"),
-            Creator = ReadString(campaign, "channels"),
-            Drop = NormalizeDrop(ReadString(campaign, "rewards"), ReadString(campaign, "name")),
-            Time = NormalizeTime(ReadString(campaign, "time"), ReadInt(campaign, "minutes")),
-            Status = expired ? "expired" : upcoming ? "upcoming" : ReadString(campaign, "status"),
-            Rewards = ReadString(campaign, "rewards"),
-            Channels = ReadString(campaign, "channels"),
-            GameImage = ReadString(campaign, "game_image"),
-            RewardImage = ReadString(campaign, "reward_image"),
-            EndsAt = endsAt,
-            IsExpired = expired,
-            IsUpcoming = upcoming,
-            StartsText = upcoming ? StartsLabel(startsAt) : "",
-            StartsAtSort = DateTimeOffset.TryParse(startsAt, out var startSort) ? startSort.ToUniversalTime().ToString("O") : "",
-            RewardList = string.IsNullOrWhiteSpace(rewards)
-                ? [ReadString(campaign, "name")]
-                : rewards.Split(", ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-            RawJson = campaign.TryGetProperty("raw", out var raw) ? raw.GetRawText() : "{}"
-        };
-        if (item.IsUpcoming)
-        {
-            item.RewardRows = UpcomingRows(item, campaign);
-        }
-        return item;
-    }
-
-    /// <summary>Each reward of an upcoming campaign as its own row; Kick lists one minute target per reward.</summary>
-    private static IReadOnlyList<UpcomingReward> UpcomingRows(CampaignItem item, JsonElement campaign)
-    {
-        var rows = new List<UpcomingReward>();
-        if (campaign.TryGetProperty("raw", out var raw) && raw.ValueKind == JsonValueKind.Object
-            && raw.TryGetProperty("rewards", out var rewards) && rewards.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var reward in rewards.EnumerateArray())
-            {
-                if (reward.ValueKind != JsonValueKind.Object)
-                {
-                    continue;
-                }
-                var name = ReadString(reward, "name");
-                var minutes = ReadInt(reward, "required_units");
-                rows.Add(Row(item, string.IsNullOrWhiteSpace(name) ? item.Name : name, minutes > 0 ? $"{minutes} Minutes" : item.Time,
-                    KickImageUrl(ReadString(reward, "image_url"))));
-            }
-        }
-        if (rows.Count == 0)
-        {
-            rows.AddRange(item.RewardList.Select(name => Row(item, name, item.Time)));
-        }
-        return rows;
-    }
-
-    /// <summary>Kick gives reward pictures as a path on its image server.</summary>
-    private static string KickImageUrl(string url) =>
-        string.IsNullOrWhiteSpace(url) || url.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-            ? url
-            : "https://ext.cdn.kick.com/" + url.TrimStart('/');
-
-    private static UpcomingReward Row(CampaignItem item, string name, string time, string image = "") => new()
-    {
-        Game = item.Game,
-        GameImage = item.GameImage,
-        Image = string.IsNullOrWhiteSpace(image) ? (string.IsNullOrWhiteSpace(item.RewardImage) ? item.GameImage : KickImageUrl(item.RewardImage)) : image,
-        Creator = item.Creator,
-        Name = name,
-        Time = time,
-        StartsText = string.IsNullOrWhiteSpace(item.Name) ? item.StartsText : $"{item.Name} · {item.StartsText}",
-        Campaign = item,
-    };
-
-    private static string NormalizeDrop(string rewards, string fallback)
-    {
-        if (string.IsNullOrWhiteSpace(rewards))
-        {
-            return fallback;
-        }
-
-        return rewards.Replace(", ", " / ");
-    }
-
-    private static string NormalizeTime(string time, int minutes)
-    {
-        if (!string.IsNullOrWhiteSpace(time))
-        {
-            return time;
-        }
-
-        return minutes > 0 ? $"{minutes} Minutes" : "";
-    }
-
-    private async void AddCampaign_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-    {
-        if (sender is not Button button || button.Tag is not CampaignItem campaign)
-        {
-            return;
-        }
-        if (campaign.IsExpired)
-        {
-            StatusText.Text = "This drop campaign has ended and cannot be added.";
-            return;
-        }
-
-        await AddCampaignsAsync(new[] { campaign }, campaign.Name);
-    }
-
-    private async void AddSelected_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-    {
-        var selected = CampaignList.SelectedItems.OfType<CampaignItem>().Where(c => c.CanAdd).ToArray();
-        if (selected.Length == 0)
-        {
-            StatusText.Text = "Select one or more drops first.";
-            return;
-        }
-
-        await AddCampaignsAsync(selected, $"{selected.Length} selected drop(s)");
-    }
-
-    private async void AddSeries_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-    {
-        var game = SeriesPicker.SelectedItem as string;
-        if (string.IsNullOrWhiteSpace(game))
-        {
-            game = CampaignList.SelectedItems.OfType<CampaignItem>().FirstOrDefault()?.Game;
-        }
-
-        if (string.IsNullOrWhiteSpace(game))
-        {
-            StatusText.Text = "Select a series/game or select a drop first.";
-            return;
-        }
-
-        var series = _campaigns.Concat(_upcomingCampaigns)
-            .Where(c => string.Equals(c.Game, game, StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-
-        await AddCampaignsAsync(series, game);
-    }
-
-    private async Task AddCampaignsAsync(IReadOnlyCollection<CampaignItem> campaigns, string label)
-    {
-        campaigns = campaigns.Where(c => c.CanAdd).ToArray();
-        if (campaigns.Count == 0)
-        {
-            StatusText.Text = "No drops found to add.";
-            return;
-        }
-
-        var account = AccountPicker.SelectedItem as AccountItem;
-        var documents = new List<JsonDocument>();
-        try
-        {
-            var campaignPayload = new List<JsonElement>();
-            foreach (var campaign in campaigns)
-            {
-                var document = JsonDocument.Parse(campaign.RawJson);
-                documents.Add(document);
-                campaignPayload.Add(document.RootElement.Clone());
-            }
-
-            var result = await AppServices.Bridge.SendCommandAsync("add_campaigns", new
-            {
-                campaigns = campaignPayload,
-                account_id = account?.Id
-            });
-
-            if (!result.HasValue)
-            {
-                StatusText.Text = "Could not add drops.";
-                return;
-            }
-
-            if (result.Value.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False)
-            {
-                StatusText.Text = ReadString(result.Value, "error");
-                return;
-            }
-
-            AppServices.State.ApplyBackendState(result.Value);
-            var added = ReadInt(result.Value, "added");
-            var skipped = ReadInt(result.Value, "skipped");
-            StatusText.Text = skipped > 0
-                ? $"Added {added} drop(s) from {label}; skipped {skipped}."
-                : $"Added {added} drop(s) from {label}.";
-        }
-        finally
-        {
-            foreach (var document in documents)
-            {
-                document.Dispose();
-            }
-        }
-    }
-
-    private static string ReadString(JsonElement element, string property)
-    {
-        return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString() ?? ""
-            : "";
-    }
-
-    private static int ReadInt(JsonElement element, string property)
-    {
-        return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var result) ? result : 0;
-    }
-
-    private static bool ReadBool(JsonElement element, string property, bool defaultValue)
-    {
-        if (!element.TryGetProperty(property, out var value))
-        {
-            return defaultValue;
-        }
-
-        return value.ValueKind == JsonValueKind.True;
-    }
-
-    private void MoveMissingActiveCampaignsToExpired(IReadOnlySet<string> currentIds)
-    {
-        foreach (var campaign in _campaigns.Concat(_upcomingCampaigns).Where(c => !string.IsNullOrWhiteSpace(c.Id) && !currentIds.Contains(c.Id)).ToArray())
-        {
-            _campaigns.Remove(campaign);
-            _upcomingCampaigns.Remove(campaign);
-            campaign.IsUpcoming = false;
-            campaign.IsExpired = true;
-            campaign.Status = "expired";
-            _expiredCampaigns.Add(campaign);
-        }
-        RefreshSeries();
-    }
-
-    /// <summary>Upcoming rewards grouped per game (soonest first), so a whole game can be added at once.</summary>
-    private void RebuildUpcomingGroups()
-    {
-        _upcomingGroups.Clear();
-        foreach (var group in _upcomingCampaigns
-                     .GroupBy(c => string.IsNullOrWhiteSpace(c.Game) ? c.Name : c.Game, StringComparer.OrdinalIgnoreCase)
-                     .OrderBy(g => g.Min(c => c.StartsAtSort), StringComparer.Ordinal))
-        {
-            var campaigns = group.OrderBy(c => c.StartsAtSort, StringComparer.Ordinal).ToArray();
-            var rows = campaigns.SelectMany(c => c.RewardRows).ToArray();
-            var count = Math.Max(rows.Length, campaigns.Length);
-            var names = string.Join(", ", campaigns.Select(c => c.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct());
-            _upcomingGroups.Add(new UpcomingGroup
-            {
-                Game = group.Key,
-                GameImage = campaigns.Select(c => c.GameImage).FirstOrDefault(i => !string.IsNullOrWhiteSpace(i)) ?? "",
-                Summary = $"{count} reward{(count == 1 ? "" : "s")} · {names} · {campaigns[0].StartsText}",
-                AddText = $"+ Add all {group.Key}",
-                Rows = rows,
-                Campaigns = campaigns,
-            });
-        }
-    }
-
-    private async void AddUpcomingGroup_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-    {
-        if (sender is not Button button || button.Tag is not UpcomingGroup group || group.Campaigns.Count == 0)
-        {
-            return;
-        }
-        await AddCampaignsAsync(group.Campaigns.ToArray(), $"all {group.Game} drops");
-    }
-
-    private void UpdateCampaignCounts()
-    {
-        RebuildUpcomingGroups();
-        UpcomingHeaderText.Text = $"Upcoming drops ({_upcomingCampaigns.Sum(c => Math.Max(1, c.RewardRows.Count))})";
-        UpcomingExpander.Visibility = _upcomingCampaigns.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ExpiredHeaderText.Text = $"Expired drops ({_expiredCampaigns.Count})";
-        ExpiredExpander.Visibility = _expiredCampaigns.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        StatusText.Text = $"{_campaigns.Count} active, {_upcomingCampaigns.Count} upcoming, {_expiredCampaigns.Count} expired campaign(s).";
-    }
-
-    private void InsertByStart(CampaignItem item)
-    {
-        var index = 0;
-        while (index < _upcomingCampaigns.Count && string.CompareOrdinal(_upcomingCampaigns[index].StartsAtSort, item.StartsAtSort) <= 0)
-        {
-            index++;
-        }
-        _upcomingCampaigns.Insert(index, item);
-    }
-
-    private static bool HasNotStarted(string startsAt, bool hasStarted)
-    {
-        if (DateTimeOffset.TryParse(startsAt, out var start))
-        {
-            return start.ToUniversalTime() > DateTimeOffset.UtcNow;
-        }
-        return !hasStarted;
-    }
-
-    private static string StartsLabel(string startsAt)
-    {
-        return DateTimeOffset.TryParse(startsAt, out var start)
-            ? $"Starts {start.ToLocalTime():ddd d MMM, HH:mm}"
-            : "Starts soon";
-    }
-
-    private static bool HasEnded(string endsAt)
-    {
-        return DateTimeOffset.TryParse(endsAt, out var end) && end.ToUniversalTime() <= DateTimeOffset.UtcNow;
-    }
-
-    // ---- Twitch tab ------------------------------------------------------------------------
+    private bool OnTwitch => (PlatformBar.SelectedItem?.Tag as string) == "twitch";
 
     private void PlatformBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        var twitch = (sender.SelectedItem?.Tag as string) == "twitch";
-        KickPanel.Visibility = twitch ? Visibility.Collapsed : Visibility.Visible;
-        TwitchPanel.Visibility = twitch ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var button in new UIElement[] { AddSelectedButton, AddSeriesButton, LoadDropsButton, LoadProgress })
-        {
-            button.Visibility = twitch ? Visibility.Collapsed : Visibility.Visible;
-        }
-        LoadProgress.Visibility = !twitch && LoadProgress.IsActive ? Visibility.Visible : Visibility.Collapsed;
-        TwitchRefreshButton.Visibility = twitch ? Visibility.Visible : Visibility.Collapsed;
-        // the line under the title is Kick's campaign count; Twitch says its own thing
-        if (twitch)
-        {
-            _kickStatus = StatusText.Text;
-            StatusText.Text = "Twitch drop campaigns.";
-        }
-        else if (_kickStatus is { } kick)
-        {
-            StatusText.Text = kick;
-            _kickStatus = null;
-        }
-        if (twitch)
+        static Visibility Shown(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
+        KickPanel.Visibility = AccountPicker.Visibility = Shown(!OnTwitch);
+        TwitchPanel.Visibility = TwitchAccountPicker.Visibility = TwitchNote.Visibility = Shown(OnTwitch);
+        StatusText.Text = _kickStatus;
+        LoadProgress.IsActive = _fetching && !OnTwitch;
+        if (OnTwitch)
         {
             RenderTwitch();
             _ = AppServices.State.LoadTwitchDropsAsync();
         }
     }
 
-    private string? _kickStatus;
+    private async void Refresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (OnTwitch)
+        {
+            await AppServices.State.LoadTwitchDropsAsync(refresh: true);
+        }
+        else
+        {
+            await RefreshKickAsync();
+        }
+    }
 
-    private void TwitchRefresh_Click(object sender, RoutedEventArgs e) => _ = AppServices.State.LoadTwitchDropsAsync(refresh: true);
+    // ---- groups, the same for both sites ------------------------------------------------
 
-    private void State_PageEvent(string type, System.Text.Json.JsonElement data)
+    private static readonly HashSet<string> OpenGroups = [];
+
+    private static void DrawGroups(StackPanel list, params (string Key, string Title, List<DropRow> Rows, bool Folded, string Note)[] groups)
+    {
+        list.Children.Clear();
+        foreach (var (key, title, rows, folded, note) in groups)
+        {
+            if (rows.Count == 0)
+            {
+                continue;
+            }
+            var head = $"{title} ({rows.Count})" + (note.Length > 0 ? $"  \u00B7  {note}" : "");
+            var panel = new StackPanel();
+            foreach (var row in rows)
+            {
+                panel.Children.Add(row);
+            }
+            if (!folded)
+            {
+                list.Children.Add(new TextBlock
+                {
+                    Text = head, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 18, 0, 4),
+                });
+                list.Children.Add(panel);
+                continue;
+            }
+            var expander = new Expander
+            {
+                Header = head, Content = panel, IsExpanded = OpenGroups.Contains(key), Margin = new Thickness(0, 12, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            };
+            expander.Expanding += (_, _) => OpenGroups.Add(key);
+            expander.Collapsed += (_, _) => OpenGroups.Remove(key);
+            list.Children.Add(expander);
+        }
+    }
+
+    private static string Plural(int n, string word) => $"{n} {word}{(n == 1 ? "" : "s")}";
+    private static string Day(DateTimeOffset? at) => at?.ToLocalTime().ToString("d MMM") ?? "";
+    private static string Starts(DateTimeOffset? at) => at is { } start ? $"starts {start.ToLocalTime():ddd d MMM, HH:mm}" : "starts soon";
+    private static DateTimeOffset? Date(string text) => DateTimeOffset.TryParse(text, out var at) ? at : null;
+
+    // ---- Kick ---------------------------------------------------------------------------
+
+    // Opening Browse drops shows the saved list at once and fetches the latest from Kick
+    // (a direct API call), unless that was done less than a minute ago.
+    private static DateTime _lastFetch = DateTime.MinValue;
+    private static bool _fetching;
+    private string _kickStatus = "Kick drop campaigns.";
+
+    private void KickStatus(string text)
+    {
+        _kickStatus = text;
+        if (!OnTwitch)
+        {
+            StatusText.Text = text;
+        }
+    }
+
+    private async Task AutoRefreshAsync()
+    {
+        var cached = await AppServices.Bridge.SendCommandAsync("cached_drops");
+        if (cached is { } saved && saved.TryGetProperty("campaigns", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            SetCampaigns(list, keepMissing: false);
+        }
+        KickStatus(_campaigns.Count > 0 ? $"{_campaigns.Count} campaigns." : "No saved list yet.");
+        if (DateTime.UtcNow - _lastFetch > TimeSpan.FromMinutes(1))
+        {
+            await RefreshKickAsync();
+        }
+    }
+
+    private async Task RefreshKickAsync()
+    {
+        if (_fetching)
+        {
+            return;
+        }
+        _fetching = true;
+        LoadProgress.IsActive = !OnTwitch;
+        KickStatus(_campaigns.Count > 0 ? $"{_campaigns.Count} campaigns. Updating from Kick..." : "Loading Kick drops...");
+        try
+        {
+            var result = await AppServices.Bridge.SendCommandAsync("fetch_drops");
+            _lastFetch = DateTime.UtcNow;
+            if (result is not { } data)
+            {
+                KickStatus("Could not load drops.");
+            }
+            else if (Str(data, "error") is { Length: > 0 } error)
+            {
+                KickStatus(error);
+            }
+            else if (data.TryGetProperty("campaigns", out var list) && list.ValueKind == JsonValueKind.Array)
+            {
+                SetCampaigns(list, keepMissing: true);
+                KickStatus($"{_campaigns.Count} campaigns \u00B7 checked {DateTime.Now:HH:mm}.");
+            }
+        }
+        finally
+        {
+            _fetching = false;
+            LoadProgress.IsActive = false;
+        }
+    }
+
+    /// <summary>keepMissing: campaigns Kick no longer lists stay, under Ended.</summary>
+    private void SetCampaigns(JsonElement list, bool keepMissing)
+    {
+        var fresh = list.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.Object).Select(ToCampaign).ToList();
+        if (keepMissing)
+        {
+            var ids = fresh.Select(c => c.Id).ToHashSet();
+            foreach (var gone in _campaigns.Where(c => c.Id.Length > 0 && !ids.Contains(c.Id)))
+            {
+                gone.Gone = true;
+                fresh.Add(gone);
+            }
+        }
+        _campaigns.Clear();
+        _campaigns.AddRange(fresh);
+        RenderKick();
+    }
+
+    private void Bridge_EventReceived(JsonElement data)
+    {
+        if (Str(data, "type") == "drops_error")
+        {
+            _dispatcherQueue.TryEnqueue(() => KickStatus(Str(data, "message")));
+        }
+    }
+
+    private static CampaignItem ToCampaign(JsonElement c)
+    {
+        // Kick gives some pictures as a path on its image server
+        static string Url(string url) => url.Length == 0 || url.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? url : "https://ext.cdn.kick.com/" + url.TrimStart('/');
+        var image = Url(Str(c, "reward_image") is { Length: > 0 } own ? own : Str(c, "game_image"));
+        var minutes = Num(c, "minutes");
+        var rewards = new List<CampaignReward>();
+        var hasRaw = c.TryGetProperty("raw", out var raw) && raw.ValueKind == JsonValueKind.Object;
+        if (hasRaw && raw.TryGetProperty("rewards", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var r in list.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.Object))
+            {
+                rewards.Add(new CampaignReward(Str(r, "name") is { Length: > 0 } name ? name : Str(c, "name"),
+                    Num(r, "required_units") is > 0 and var own2 ? own2 : minutes,
+                    Str(r, "image_url") is { Length: > 0 } picture ? Url(picture) : image, Flag(r, "claimed")));
+            }
+        }
+        if (rewards.Count == 0)
+        {
+            var names = Str(c, "rewards").Split(", ", StringSplitOptions.RemoveEmptyEntries);
+            rewards.AddRange((names.Length > 0 ? names : [Str(c, "name")]).Select(name => new CampaignReward(name, minutes, image, false)));
+        }
+        return new CampaignItem
+        {
+            Id = Str(c, "id"), Name = Str(c, "name"), Game = Str(c, "game"), Channels = Str(c, "channels"), Status = Str(c, "status"), Image = image,
+            StartsAt = Date(Str(c, "starts_at")), EndsAt = Date(Str(c, "ends_at")), Gone = Flag(c, "is_expired"),
+            HasStarted = !c.TryGetProperty("has_started", out var started) || started.ValueKind != JsonValueKind.False,
+            Rewards = rewards, RawJson = hasRaw ? raw.GetRawText() : "{}",
+        };
+    }
+
+    private string _drawnFor = "";
+
+    private static string QueueMark() => string.Join("\n", AppServices.State.Drops.Select(d => $"{d.Drop}|{(d.Status == "Watching" ? d.Creator : "")}"));
+
+    private static List<DropItem> Queued(CampaignItem c) =>
+        c.Name.Length == 0 ? [] : AppServices.State.Drops.Where(d => d.Drop.StartsWith(c.Name, StringComparison.Ordinal)).ToList();
+
+    private void RenderKick()
+    {
+        _drawnFor = QueueMark();
+        var queued = _campaigns.ToDictionary(c => c, Queued);
+        bool Watching(CampaignItem c) => queued[c].Any(d => d.Status == "Watching");
+        var open = _campaigns.Where(c => !c.IsEnded && !c.IsUpcoming && !c.IsClaimed).ToList();
+        List<DropRow> Rows(IEnumerable<CampaignItem> list) => list.Select(c => KickRow(c, queued[c])).ToList();
+        DrawGroups(KickList,
+            ("now", "Farming now", Rows(open.Where(Watching)), false, ""),
+            ("next", "In your queue", Rows(open.Where(c => queued[c].Count > 0 && !Watching(c))), false, ""),
+            ("free", "Available", Rows(open.Where(c => queued[c].Count == 0)), false, ""),
+            ("upcoming", "Upcoming", UpcomingRows(queued), true, "add one now; it starts when the drop begins"),
+            ("claimed", "Claimed", Rows(_campaigns.Where(c => !c.IsEnded && !c.IsUpcoming && c.IsClaimed)), true, ""),
+            ("ended", "Ended", Rows(_campaigns.Where(c => c.IsEnded)), true, ""));
+    }
+
+    private static IEnumerable<object> KickDetails(CampaignItem c) =>
+        c.Rewards.Select(r => (object)new RewardInfo(r.Name, r.Claimed ? "Claimed" : $"{r.Minutes} min", r.Image))
+            .Append($"Channels: {(c.Channels.Length > 0 ? c.Channels : "any stream in the category")}");
+
+    private DropRow KickRow(CampaignItem c, List<DropItem> queued)
+    {
+        var claimed = c.Rewards.Count(r => r.Claimed);
+        var watching = queued.FirstOrDefault(d => d.Status == "Watching");
+        return new DropRow($"kick:{(c.Id.Length > 0 ? c.Id : c.Name)}", "kick", c.Image, c.Name,
+        [
+            c.Game,
+            claimed > 0 && !c.IsClaimed ? $"{claimed} of {Plural(c.Rewards.Count, "reward")} claimed" : Plural(c.Rewards.Count, "reward"),
+            watching is { Creator.Length: > 0 } ? $"on {watching.Creator}" : "",
+            c.EndsAt is null ? "" : $"{(c.IsEnded ? "ended" : "ends")} {Day(c.EndsAt)}",
+        ],
+            null, [c.IsEnded || c.IsClaimed || queued.Count > 0 ? null : AddKick("Add", [c], c.Name)], () => KickDetails(c), dim: c.IsEnded);
+    }
+
+    /// <summary>One line per game; its button adds all of the game's upcoming drops.</summary>
+    private List<DropRow> UpcomingRows(Dictionary<CampaignItem, List<DropItem>> queued) => _campaigns.Where(c => c.IsUpcoming)
+        .OrderBy(c => c.StartsAt).GroupBy(c => c.Game.Length > 0 ? c.Game : c.Name).Select(game =>
+        {
+            var items = game.ToArray();
+            var all = items.All(c => queued[c].Count > 0);
+            return new DropRow($"kick-soon:{game.Key}", "kick", items[0].Image, game.Key,
+                [Plural(items.Sum(c => c.Rewards.Count), "reward"), Starts(items[0].StartsAt), all ? "in your queue" : ""],
+                null, [all ? null : AddKick("Add for later", items, $"all {game.Key} drops")],
+                () => items.SelectMany(c => KickDetails(c).Prepend(c.Name)));
+        }).ToList();
+
+    private Button AddKick(string text, IReadOnlyCollection<CampaignItem> campaigns, string label)
+    {
+        var button = new Button { Content = text, MinWidth = 112 };
+        button.Click += async (_, _) =>
+        {
+            button.IsEnabled = false;
+            var result = await AppServices.Bridge.SendCommandAsync("add_campaigns", new
+            {
+                campaigns = campaigns.Select(c => JsonSerializer.Deserialize<JsonElement>(c.RawJson)).ToList(),
+                account_id = (AccountPicker.SelectedItem as AccountItem)?.Id,
+            });
+            if (result is not { } data || (data.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False))
+            {
+                KickStatus(result is { } failed && Str(failed, "error") is { Length: > 0 } error ? error : "Could not add drops.");
+                button.IsEnabled = true;
+                return;
+            }
+            AppServices.State.ApplyBackendState(data);
+            KickStatus($"Added {label}.");
+        };
+        return button;
+    }
+
+    // ---- Twitch -------------------------------------------------------------------------
+
+    private void State_PageEvent(string type, JsonElement data)
     {
         if (type == "twitch_drops")
         {
@@ -611,25 +341,25 @@ public sealed partial class AboutPage : Page
         }
     }
 
-    private static string Str(System.Text.Json.JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() ?? "" : "";
+    private static string Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
 
-    private static int Num(System.Text.Json.JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number && v.TryGetInt32(out var n) ? n : 0;
+    private static int Num(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : 0;
 
-    private static bool Flag(System.Text.Json.JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.True;
+    private static bool Flag(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
 
-    private static bool IsOpenDrop(System.Text.Json.JsonElement d) => !Flag(d, "claimed") && Num(d, "subs") == 0 && Num(d, "required") > 0;
+    private static bool IsOpenDrop(JsonElement d) => !Flag(d, "claimed") && Num(d, "subs") == 0 && Num(d, "required") > 0;
 
-    private static bool IsUpcoming(System.Text.Json.JsonElement c) =>
+    private static bool IsUpcoming(JsonElement c) =>
         Flag(c, "upcoming") || (DateTimeOffset.TryParse(Str(c, "starts_at"), out var at) && at > DateTimeOffset.Now);
 
-    private static bool HasEndedAt(System.Text.Json.JsonElement c) =>
+    private static bool HasEndedAt(JsonElement c) =>
         DateTimeOffset.TryParse(Str(c, "ends_at"), out var at) && at <= DateTimeOffset.Now;
 
     /// <summary>What a Twitch campaign is doing, as (text, kind): active, warn, claimed or "" (same as the Docker page).</summary>
-    private static (string Text, string Kind) TwitchStatus(System.Text.Json.JsonElement c, List<System.Text.Json.JsonElement> drops)
+    private static (string Text, string Kind) TwitchStatus(JsonElement c, List<JsonElement> drops)
     {
         if (IsUpcoming(c)) return ("Starts " + (DateTimeOffset.TryParse(Str(c, "starts_at"), out var at) ? at.ToLocalTime().ToString("d MMM") : "soon"), "");
         if (drops.Count == 0) return ("Twitch shares no details yet", "");
@@ -645,206 +375,178 @@ public sealed partial class AboutPage : Page
         return ("Waiting for a channel", "");
     }
 
-    private static readonly HashSet<string> _openTwitchGroups = [];
+    private bool _fillingAccounts;
+
+    private void TwitchAccount_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_fillingAccounts)
+        {
+            RenderTwitch();
+        }
+    }
+
+    /// <summary>The account to show, or "" for all of them.</summary>
+    private string FillTwitchAccounts()
+    {
+        var logins = AppServices.State.TwitchLogins;
+        var options = logins.Count > 1 ? logins.Prepend("All accounts").ToList() : logins.ToList();
+        if (TwitchAccountPicker.ItemsSource is not List<string> old || !old.SequenceEqual(options))
+        {
+            _fillingAccounts = true;
+            var chosen = TwitchAccountPicker.SelectedItem as string;
+            TwitchAccountPicker.ItemsSource = options;
+            TwitchAccountPicker.SelectedItem = options.Contains(chosen ?? "") ? chosen : options.FirstOrDefault();
+            _fillingAccounts = false;
+        }
+        return logins.Count > 1 && TwitchAccountPicker.SelectedIndex > 0 && TwitchAccountPicker.SelectedItem is string login ? login : "";
+    }
+
+    private sealed record Campaign(JsonElement C, List<JsonElement> Drops, string Status, string Kind, string Account);
+
+    /// <summary>The first group that fits the campaign.</summary>
+    private static string Place(Campaign x)
+    {
+        if (x.Drops.Count == 0) return "other";  // Twitch shared no details
+        if (IsUpcoming(x.C)) return "upcoming";
+        if (x.Kind == "claimed") return "claimed";
+        if (Str(x.C, "watching").Length > 0 || x.Status.StartsWith("Claiming", StringComparison.Ordinal)) return "now";
+        if (x.Kind == "warn") return "link";
+        if (!x.Drops.Any(IsOpenDrop)) return "other";
+        return Num(x.C, "priority") > 0 && Flag(x.C, "wanted") ? "next" : "free";
+    }
 
     private void RenderTwitch()
     {
-        var signedIn = AppServices.State.AllAccounts.Any(a => a.IsTwitch);
+        var signedIn = AppServices.State.TwitchLogins.Count > 0;
         TwitchNote.Text = !signedIn
             ? "Add a Twitch account on the Accounts page to see its drops."
-            : "Drops are farmed by themselves; which channels count is under Settings, Twitch, Drops. Add a campaign to put it first and let it use the top stream when none of your channels is live. Set the order on the Main menu. Finished drops are claimed for you.";
-        var list = new List<(System.Text.Json.JsonElement C, List<System.Text.Json.JsonElement> Drops, string Status, string Kind, string Account)>();
+            : "Farmed and claimed by themselves. Put first moves a campaign to the front; the full order is on the Main menu.";
+        var pick = FillTwitchAccounts();
+        var list = new List<Campaign>();
         if (AppServices.State.TwitchDrops is { } accounts)
         {
-            var several = accounts.GetArrayLength() > 1;
-            foreach (var account in accounts.EnumerateArray())
+            var shown = accounts.EnumerateArray().Where(a => pick.Length == 0 || Str(a, "login") == pick).ToList();
+            foreach (var account in shown)
             {
-                if (!account.TryGetProperty("campaigns", out var campaigns) || campaigns.ValueKind != System.Text.Json.JsonValueKind.Array)
+                if (!account.TryGetProperty("campaigns", out var campaigns) || campaigns.ValueKind != JsonValueKind.Array)
                 {
                     continue;
                 }
-                foreach (var c in campaigns.EnumerateArray())
+                foreach (var c in campaigns.EnumerateArray().Where(c => !HasEndedAt(c)))
                 {
-                    var drops = c.TryGetProperty("drops", out var ds) && ds.ValueKind == System.Text.Json.JsonValueKind.Array
-                        ? ds.EnumerateArray().ToList() : [];
+                    var drops = c.TryGetProperty("drops", out var ds) && ds.ValueKind == JsonValueKind.Array ? ds.EnumerateArray().ToList() : [];
                     var (status, kind) = TwitchStatus(c, drops);
-                    list.Add((c, drops, status, kind, several ? Str(account, "login") : ""));
+                    list.Add(new Campaign(c, drops, status, kind, shown.Count > 1 ? Str(account, "login") : ""));
                 }
             }
         }
-        int Rank(string kind) => kind switch { "active" => 0, "warn" => 1, "claimed" => 3, _ => 2 };
-        var byRank = list.OrderBy(x => Rank(x.Kind)).ThenBy(x => Str(x.C, "ends_at"), StringComparer.Ordinal).ToList();
-        bool Bare(System.Text.Json.JsonElement c) => !(c.TryGetProperty("drops", out var ds) && ds.ValueKind == System.Text.Json.JsonValueKind.Array && ds.GetArrayLength() > 0);
-        var groups = new (string Key, string Title, List<(System.Text.Json.JsonElement C, List<System.Text.Json.JsonElement> Drops, string Status, string Kind, string Account)> Items, bool Fold)[]
+        if (OnTwitch)
         {
-            ("active", "Active", byRank.Where(x => !Bare(x.C) && !IsUpcoming(x.C) && !HasEndedAt(x.C) && Rank(x.Kind) < 3).ToList(), false),
-            ("upcoming", "Upcoming", list.Where(x => !Bare(x.C) && IsUpcoming(x.C) && !HasEndedAt(x.C)).OrderBy(x => Str(x.C, "starts_at"), StringComparer.Ordinal).ToList(), true),
-            ("claimed", "Claimed", byRank.Where(x => !Bare(x.C) && !IsUpcoming(x.C) && !HasEndedAt(x.C) && Rank(x.Kind) == 3).ToList(), true),
-            ("other", "Other", byRank.Where(x => Bare(x.C) && !HasEndedAt(x.C)).ToList(), true),
-        };
-        var nodes = new List<UIElement>();
-        foreach (var (key, title, items, fold) in groups)
-        {
-            if (items.Count == 0)
-            {
-                continue;
-            }
-            var panel = new ItemsRepeater
-            {
-                Layout = new UniformGridLayout { ItemsStretch = UniformGridLayoutItemsStretch.Fill, MinColumnSpacing = 12, MinRowSpacing = 12, MinItemWidth = 340 },
-                ItemsSource = items.Select(x => TwitchCard(x.C, x.Drops, x.Status, x.Kind, x.Account)).ToList(),
-            };
-            if (!fold)
-            {
-                nodes.Add(new TextBlock { Text = $"{title} ({items.Count})", FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 0) });
-                nodes.Add(panel);
-                continue;
-            }
-            var expander = new Expander
-            {
-                Header = $"{title} ({items.Count})" + (key == "other" ? " · running on channels you follow; Twitch shares no drop details for these" : ""),
-                Content = panel,
-                IsExpanded = _openTwitchGroups.Contains(key),
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            };
-            expander.Expanding += (_, _) => _openTwitchGroups.Add(key);
-            expander.Collapsed += (_, _) => _openTwitchGroups.Remove(key);
-            nodes.Add(expander);
+            StatusText.Text = list.Count > 0 ? $"{list.Count} campaigns." : signedIn ? "No Twitch drop campaigns right now, or they're still loading." : "";
         }
-        if (nodes.Count == 0 && signedIn)
-        {
-            TwitchNote.Text += " No Twitch drop campaigns right now, or they're still loading.";
-        }
-        TwitchCampaigns.ItemsSource = nodes;
+        static string End(Campaign x) => Str(x.C, "ends_at") is { Length: > 0 } end ? end : "9999";
+        var placed = list.ToLookup(Place);
+        List<DropRow> Rows(IEnumerable<Campaign> items) => items.Select(TwitchRow).ToList();
+        List<DropRow> ByOrder(string key) => Rows(placed[key].OrderBy(x => Num(x.C, "priority")).ThenBy(End, StringComparer.Ordinal));
+        List<DropRow> ByEnd(string key) => Rows(placed[key].OrderBy(End, StringComparer.Ordinal));
+        DrawGroups(TwitchList,
+            ("tw-now", "Farming now", ByOrder("now"), false, ""),
+            ("tw-next", "Up next", ByOrder("next"), false, ""),
+            ("tw-free", "Available", ByEnd("free"), false, "only farmed when you add them"),
+            ("tw-link", "Link your account first", ByEnd("link"), false, ""),
+            ("tw-upcoming", "Upcoming", Rows(placed["upcoming"].OrderBy(x => Str(x.C, "starts_at"), StringComparer.Ordinal)), true, ""),
+            ("tw-done", "Claimed", ByEnd("claimed"), true, ""),
+            ("tw-other", "Other", ByEnd("other"), true, "nothing to watch, or Twitch shares no details"));
     }
 
-    /// <summary>Add: farm this campaign first, on a channel you follow or else the biggest stream with drops on.</summary>
-    private Button? TwitchAddButton(System.Text.Json.JsonElement c, List<System.Text.Json.JsonElement> drops, string kind)
+    private DropRow TwitchRow(Campaign x)
     {
+        var (c, drops, status, kind, account) = x;
+        var claimed = drops.Count(d => Flag(d, "claimed"));
+        var open = drops.Where(IsOpenDrop).ToList();
+        var next = open.Where(d => Num(d, "current") < Num(d, "required")).Concat(open).Cast<JsonElement?>().FirstOrDefault();
+        var upcoming = IsUpcoming(c);
+        var watching = Str(c, "watching");
+        // what it's doing, unless the group or the bar already says so
+        var note = watching.Length > 0 ? $"on {watching}"
+            : kind is "claimed" or "warn" || status == "In progress" || upcoming || (open.Count > 0 && Num(c, "priority") == 0) ? "" : status;
+        Button? link = !Flag(c, "connected") && kind != "claimed" && Uri.TryCreate(Str(c, "link_url"), UriKind.Absolute, out var uri) ? LinkButton(uri) : null;
+        return new DropRow($"tw:{account}:{Str(c, "id")}", "twitch", TwitchImages.BoxArt(Str(c, "game_image")), Str(c, "name"),
+        [
+            Str(c, "game"),
+            claimed > 0 && kind != "claimed" ? $"{claimed} of {Plural(drops.Count, "reward")} claimed" : drops.Count > 0 ? Plural(drops.Count, "reward") : "",
+            note,
+            upcoming ? Starts(Date(Str(c, "starts_at"))) : Date(Str(c, "ends_at")) is { } end ? $"ends {Day(end)}" : "",
+            account,
+        ],
+            next is { } d && Num(d, "current") > 0 ? Num(d, "current") * 100.0 / Num(d, "required") : null,
+            [link, TwitchAddButton(c, drops, kind)], () => TwitchDetails(c, drops), dim: kind == "claimed");
+    }
+
+    private static IEnumerable<object> TwitchDetails(JsonElement c, List<JsonElement> drops)
+    {
+        foreach (var d in drops)
+        {
+            var (required, current, subs, claimed) = (Num(d, "required"), Num(d, "current"), Num(d, "subs"), Flag(d, "claimed"));
+            var image = d.TryGetProperty("benefits", out var benefits) && benefits.ValueKind == JsonValueKind.Array && benefits.GetArrayLength() > 0 ? Str(benefits[0], "image") : "";
+            yield return new RewardInfo(Str(d, "name"), claimed ? "Claimed" : subs > 0 ? $"needs {Plural(subs, "sub")}" : $"{current} / {required} min", image,
+                claimed || subs > 0 ? null : required > 0 ? current * 100.0 / required : 0);
+        }
+        var allowed = c.TryGetProperty("allowed", out var al) && al.ValueKind == JsonValueKind.Array ? al.EnumerateArray().Select(a => Str(a, "name")).ToList() : null;
+        yield return "Channels: " + (allowed is null ? "any channel with drops" : string.Join(", ", allowed.Take(6)) + (allowed.Count > 6 ? $" +{allowed.Count - 6}" : ""));
+    }
+
+    private static Button LinkButton(Uri uri)
+    {
+        var button = new Button { Content = "Link account", MinWidth = 112 };
+        button.Click += async (_, _) => await Windows.System.Launcher.LaunchUriAsync(uri);
+        return button;
+    }
+
+    /// <summary>Add: farm this campaign too, on a channel you follow or else the biggest stream with drops on.
+    /// Put first: one that's farmed already goes to the front of your order.</summary>
+    private Button? TwitchAddButton(JsonElement c, List<JsonElement> drops, string kind)
+    {
+        // sub drops come from subscribing, not watching: adding them can't help
         if (kind == "claimed" || !drops.Any(IsOpenDrop))
         {
             return null;
         }
         var id = Str(c, "id");
         var name = Str(c, "name");
-        var added = AppServices.State.TwitchAddedDrops.Contains(id);
-        var upcoming = IsUpcoming(c);
-        var button = new Button
+        var state = AppServices.State;
+        var added = state.TwitchAddedDrops.Contains(id);
+        var priority = Num(c, "priority");
+        if (priority == 1 && !added)
         {
-            Content = added ? "Remove" : upcoming ? "Add for later" : "Add",
-            Style = added ? null : (Style)Application.Current.Resources["AccentButtonStyle"],
-        };
+            return null;  // already first
+        }
+        var upcoming = IsUpcoming(c);
+        var button = new Button { Content = added ? "Remove" : upcoming ? "Add for later" : priority > 0 ? "Put first" : "Add", MinWidth = 84 };
         ToolTipService.SetToolTip(button, added ? "Stop putting this campaign first" : "Farm this one first: on a channel you follow, otherwise the biggest stream with drops");
         button.Click += async (_, _) =>
         {
             button.IsEnabled = false;
-            var list = AppServices.State.TwitchAddedDrops.Where(x => x != id).ToList();
+            var list = state.TwitchAddedDrops.Where(x => x != id).ToList();
+            var order = state.TwitchDropOrder.Where(x => x != id).ToList();
             if (!added)
             {
                 list.Add(id);
+                if (priority > 0)
+                {
+                    order.Insert(0, id);  // your own order goes before everything else
+                }
             }
-            var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { ["twitch_added_drops"] = list });
-            if (result.HasValue)
+            var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { ["twitch_added_drops"] = list, ["twitch_drop_order"] = order });
+            if (result is { } data)
             {
-                AppServices.State.ApplyBackendState(result.Value);
-                StatusText.Text = added ? $"Removed {name}." : upcoming ? $"Added {name}: farming starts when the drop begins." : $"Added {name}.";
+                state.ApplyBackendState(data);
             }
             RenderTwitch();
+            StatusText.Text = added ? $"Removed {name}." : upcoming ? $"Added {name}: farming starts when the drop begins." : $"Added {name}.";
             await Task.Delay(4000);
-            _ = AppServices.State.LoadTwitchDropsAsync();
+            _ = state.LoadTwitchDropsAsync();
         };
         return button;
-    }
-
-    private UIElement TwitchCard(System.Text.Json.JsonElement c, List<System.Text.Json.JsonElement> drops, string status, string kind, string account)
-    {
-        var twitch = DropEntry.BrushFor("twitch");
-        var muted = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
-        var warn = (Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
-        var body = new StackPanel { Spacing = 4 };
-        var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        title.Children.Add(new TextBlock { Text = Str(c, "name"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.WrapWholeWords });
-        if (Num(c, "priority") > 0 && !Flag(c, "added") && drops.Any(IsOpenDrop))
-        {
-            var auto = new Border
-            {
-                Padding = new Thickness(6, 0, 6, 0), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), BorderBrush = twitch,
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock { Text = "Auto", FontSize = 11, Foreground = twitch },
-            };
-            ToolTipService.SetToolTip(auto, "Farmed without adding it: it can run on a channel you follow" + (Flag(c, "anywhere") ? ", or the top stream" : "") + ". Add it to put it first.");
-            title.Children.Add(auto);
-        }
-        body.Children.Add(title);
-        var ends = DateTimeOffset.TryParse(Str(c, "ends_at"), out var end) ? "ends " + end.ToLocalTime().ToString("d MMM") : "";
-        body.Children.Add(new TextBlock
-        {
-            Text = string.Join(" · ", new[] { Str(c, "game"), ends, account }.Where(x => x.Length > 0)),
-            FontSize = 12, Foreground = muted, TextTrimming = TextTrimming.CharacterEllipsis,
-        });
-        var allowed = c.TryGetProperty("allowed", out var al) && al.ValueKind == System.Text.Json.JsonValueKind.Array
-            ? al.EnumerateArray().Select(a => Str(a, "name")).ToList() : null;
-        body.Children.Add(new TextBlock
-        {
-            Text = "Channels: " + (allowed is null ? "any channel with drops" : string.Join(", ", allowed.Take(6)) + (allowed.Count > 6 ? $" +{allowed.Count - 6}" : "")),
-            FontSize = 12, Foreground = muted, TextWrapping = TextWrapping.WrapWholeWords,
-        });
-        foreach (var d in drops)
-        {
-            var required = Num(d, "required");
-            var current = Num(d, "current");
-            var claimed = Flag(d, "claimed");
-            var subs = Num(d, "subs");
-            var line = new StackPanel { Margin = new Thickness(0, 6, 0, 0), Spacing = 2 };
-            line.Children.Add(new TextBlock
-            {
-                Text = $"{Str(d, "name")}   " + (claimed ? "Claimed" : subs > 0 ? $"needs {subs} sub(s)" : $"{current} / {required} min"),
-                FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis,
-            });
-            if (subs == 0)
-            {
-                line.Children.Add(new ProgressBar { Maximum = 100, Value = required > 0 ? Math.Min(100, current * 100.0 / required) : 0, Foreground = twitch });
-            }
-            body.Children.Add(line);
-        }
-        var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 10, 0, 0) };
-        footer.Children.Add(new Border
-        {
-            Padding = new Thickness(8, 2, 8, 2), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
-            BorderBrush = kind is "active" ? twitch : kind is "warn" ? warn : muted, VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock { Text = status, FontSize = 12, Foreground = kind is "active" ? twitch : kind is "warn" ? warn : muted },
-        });
-        if (!Flag(c, "connected") && Str(c, "link_url") is { Length: > 0 } link && Uri.TryCreate(link, UriKind.Absolute, out var uri))
-        {
-            footer.Children.Add(new HyperlinkButton { Content = "Link account", NavigateUri = uri });
-        }
-        if (TwitchAddButton(c, drops, kind) is { } add)
-        {
-            footer.Children.Add(add);
-        }
-        body.Children.Add(footer);
-
-        var grid = new Grid { ColumnSpacing = 12 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var art = TwitchImages.BoxArt(Str(c, "game_image"));
-        if (art.Length > 0 && Uri.TryCreate(art, UriKind.Absolute, out var artUri))
-        {
-            grid.Children.Add(new Image
-            {
-                Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(artUri), Width = 60, Height = 80,
-                Stretch = Stretch.UniformToFill, VerticalAlignment = VerticalAlignment.Top,
-            });
-        }
-        Grid.SetColumn(body, 1);
-        grid.Children.Add(body);
-        return new Border
-        {
-            Padding = new Thickness(14, 12, 14, 12), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
-            Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
-            BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
-            Child = grid,
-        };
     }
 }

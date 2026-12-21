@@ -1,7 +1,40 @@
 """Kick accounts: sign-in, renaming, login checks and saved cookies."""
 from __future__ import annotations
 
+import base64
+import urllib.parse
+
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
+
+
+LOGIN_CODE_PREFIX = "SDM1:"
+
+
+def _cookies_from_code(code):
+    """The kick.com cookies in a login code; [] when it isn't one."""
+    code = "".join(str(code or "").split())
+    if not code.startswith(LOGIN_CODE_PREFIX):
+        return []
+    try:
+        found = json.loads(base64.b64decode(code[len(LOGIN_CODE_PREFIX):], validate=True))
+    except ValueError:
+        return []
+    cookies = []
+    for c in found if isinstance(found, list) else []:
+        if not isinstance(c, dict) or not all(isinstance(c.get(k), str) and c[k] for k in ("name", "value", "domain")):
+            continue
+        # these end up in a request header
+        if any(ord(ch) < 32 or ch == ";" for ch in c["name"] + c["value"]):
+            continue
+        domain = c["domain"].lstrip(".").lower()
+        if domain != "kick.com" and not domain.endswith(".kick.com"):
+            continue
+        cookie = {"name": c["name"], "value": c["value"], "domain": c["domain"], "path": str(c.get("path") or "/"),
+                  "secure": bool(c.get("secure")), "httpOnly": bool(c.get("httpOnly"))}
+        if isinstance(c.get("expiry"), (int, float)):
+            cookie["expiry"] = int(c["expiry"])
+        cookies.append(cookie)
+    return cookies
 
 
 class AccountsMixin:
@@ -39,7 +72,43 @@ class AccountsMixin:
             self._log(f"Renamed account to {name}", "Accounts", name)
             return {"ok": True, **self.state()}
 
+    def login_with_code(self, payload):
+        """Sign in with a code from the login helper (a browser extension), without Chrome.
+
+        The code holds kick.com's cookies. Kick is asked whether they work before anything is saved."""
+        cookies = _cookies_from_code(payload.get("code"))
+        token = next((urllib.parse.unquote(c["value"]) for c in cookies if c["name"] == "session_token"), "")
+        if not token:
+            return {"ok": False, "error": "That is not a login code. Copy it again with the login helper."}
+        status, answer = kick_api_request(DROPS_PROGRESS_URL, token=token)
+        if status in (401, 403) and isinstance(answer, dict):
+            return {"ok": False, "error": "Kick doesn't accept this login. Sign in to Kick again and copy a new code."}
+        username = fetch_kick_username(token=token) if status == 200 else None
+        if not username:
+            return {"ok": False, "error": "Couldn't check this login with Kick. Try again in a minute."}
+        account_id = payload.get("account_id")
+        with self._lock:
+            same = next((a["id"] for a in self.config.accounts
+                         if (a.get("kick_username") or "").lower() == username.lower()), None)
+            if account_id:
+                known = self._kick_username(account_id)
+                if known and known.lower() != username.lower():
+                    return {"ok": False, "error": f"This code is for {username}, not {known}."}
+            account_id = account_id or same or self.config.add_account(username, kick_username=username)
+            self.config.set_kick_username(account_id, username)
+            path = cookie_file_for_account("kick.com", account_id)
+            with open(path, "w", encoding="utf-8") as file:
+                json.dump(cookies, file, indent=2)
+            self._cookie_status_cache.pop(path, None)
+            name = self._account_name(account_id)
+            self._log(f"Kick login saved for {name}", "Accounts", name)
+            state = self.state()
+        threading.Thread(target=self._check_accounts, kwargs={"only": account_id}, daemon=True).start()
+        return {**state, "ok": True, "account_id": account_id, "account_name": name}
+
     def start_login(self, payload):
+        if not chrome_available():
+            return {"ok": False, "error": "This image has no Chrome; sign in with a login code."}
         account_id = payload.get("account_id")
         login_id = account_id or f"new-{uuid.uuid4().hex}"
         try:

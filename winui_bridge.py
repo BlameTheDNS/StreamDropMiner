@@ -17,6 +17,7 @@ if os.path.isdir(PYTHON_LIBS_DIR):
     if PYTHON_LIBS_DIR not in sys.path:
         sys.path.insert(0, PYTHON_LIBS_DIR)
 
+from core import backup
 from core.winui_service import WinUIBackend
 
 _write_lock = threading.Lock()
@@ -40,7 +41,13 @@ def _handle_request(backend, request):
 
 def run_daemon():
     sys.stdout = sys.stderr
+    try:
+        if backup.apply_staged():
+            print("Backup restored")
+    except (OSError, ValueError) as exc:
+        print(f"Couldn't restore the backup, kept the current data: {exc}")
     backend = WinUIBackend(lambda event: write_message({"event": event}))
+    backend.restart = lambda: None  # the app restarts this process after a restore
     # Commands run in parallel so a slow one (drop fetch, login, progress sync)
     # never blocks Stop or Skip.
     pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="bridge")

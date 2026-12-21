@@ -1,7 +1,7 @@
+using KickDropsMiner_WinUI.Controls;
 using KickDropsMiner_WinUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
 
@@ -13,7 +13,7 @@ public sealed partial class SettingsPage : Page
     private bool _loading = true;
 
     /// <summary>The tab open last, so Settings opens where you left it.</summary>
-    private static string _lastTab = "general";
+    private static string _lastTab = "drops";
     private List<string> _knownGames = [];
 
     public SettingsPage()
@@ -83,59 +83,258 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    /// <summary>The sub-tab open last per site, like the Docker page's #settings/kick/player.</summary>
-    private static readonly Dictionary<string, string> _lastSub = new() { ["kick"] = "kick/queue", ["twitch"] = "twitch/points" };
+    /// <summary>The step of the overview whose settings are open.</summary>
+    private static string _step = "games";
 
-    private void SubTab_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is ToggleButton { Tag: string tab })
-        {
-            ShowTab(tab);
-        }
-    }
-
-    /// <summary>Opens a tab: "general", "notifications", a site ("kick" opens its last sub-tab) or a sub-tab ("kick/player").
-    /// The old names "queue" and "player" open Kick's.</summary>
     private void ShowTab(string tab)
     {
-        tab = tab switch { "queue" => "kick/queue", "player" => "kick/player", "twitch" => _lastSub["twitch"], "kick" => _lastSub["kick"], _ => tab };
-        var site = tab.Split('/')[0];
-        if (tab.Contains('/'))
-        {
-            _lastSub[site] = tab;
-        }
         _lastTab = tab;
         foreach (var item in TabsBar.Items)
         {
-            if ((item.Tag as string) == site && !item.IsSelected)
+            if ((item.Tag as string) == tab && !item.IsSelected)
             {
                 item.IsSelected = true;
             }
         }
-        KickSubTabs.Visibility = site == "kick" ? Visibility.Visible : Visibility.Collapsed;
-        TwitchSubTabs.Visibility = site == "twitch" ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var button in new[] { KickQueueTab, KickPlayerTab, TwitchPointsTab, TwitchDropsTab })
+        foreach (var (key, panel) in new[] { ("drops", DropsPanel), ("points", PointsPanel), ("notifications", NotificationsPanel), ("app", AppPanel) })
         {
-            button.IsChecked = (string)button.Tag == tab;
+            panel.Visibility = key == tab ? Visibility.Visible : Visibility.Collapsed;
         }
-        GeneralPanel.Visibility = tab == "general" ? Visibility.Visible : Visibility.Collapsed;
-        QueuePanel.Visibility = tab == "kick/queue" ? Visibility.Visible : Visibility.Collapsed;
-        PlayerPanel.Visibility = tab == "kick/player" ? Visibility.Visible : Visibility.Collapsed;
-        TwitchPanel.Visibility = tab == "twitch/points" ? Visibility.Visible : Visibility.Collapsed;
-        TwitchDropsPanel.Visibility = tab == "twitch/drops" ? Visibility.Visible : Visibility.Collapsed;
-        NotificationsPanel.Visibility = tab == "notifications" ? Visibility.Visible : Visibility.Collapsed;
-        if (tab == "twitch/points")
-        {
-            _ = LoadTwitchSwitchesAsync();
-        }
-        if (tab == "twitch/drops")
-        {
-            ShowDropsMode();
-        }
-        if (tab == "general" && _knownGames.Count == 0)
+        ShowStep(_step);
+        if (tab == "drops" && _knownGames.Count == 0)
         {
             _ = LoadGameNamesAsync();
         }
+        if (tab == "app")
+        {
+            _ = LoadBackupsAsync();
+        }
+    }
+
+    private void ShowStep(string step)
+    {
+        _step = step;
+        foreach (var (key, panel) in new[] { ("games", GamesPanel), ("queue", QueuePanel), ("cases", CasesPanel), ("twitch", TwitchDropsPanel) })
+        {
+            panel.Visibility = key == step ? Visibility.Visible : Visibility.Collapsed;
+        }
+        DrawFlow();
+    }
+
+    // ---- overview: what gets watched ----------------------------------------------------
+
+    /// <summary>The steps, with what each comes down to with the current settings (same as the Docker page).</summary>
+    private void DrawFlow()
+    {
+        var games = State.AutoAddGames;
+        var queued = State.Drops.Count(d => !d.IsRewardCase && !d.Id.StartsWith("farm:", StringComparison.Ordinal));
+        var cases = State.AutoClaimRewards && State.FarmRewardCases;
+        var mode = State.TwitchDropsMode;
+        var points = TwitchPointsSwitch.IsOn;
+        DrawSteps(KickFlow,
+            ("games", "Your games", games.Count == 0 ? "None chosen"
+                : string.Join(", ", games.Take(2)) + (games.Count > 2 ? $" and {games.Count - 2} more" : "") + " join the queue", games.Count == 0),
+            ("queue", "Your queue", queued == 0 ? "Empty" : $"{queued} drop{(queued == 1 ? "" : "s")}, in your order", queued == 0),
+            ("cases", "Reward cases", cases ? "When no drop needs watching" : State.AutoClaimRewards ? "Claimed, not watched for" : "Off", !cases));
+        DrawSteps(TwitchFlow,
+            ("twitch", "One you follow", mode == "off" ? "Off" : "Always first", mode == "off"),
+            ("twitch", "Top stream", mode switch
+            {
+                "off" => "Off",
+                "followed" => "Only for campaigns you add",
+                "all" => "When none of yours is live",
+                _ => "Your games, or nothing else to do",
+            }, mode is "off" or "followed"),
+            ("points", "Channel points", points ? "With the watch time left over" : "Off", !points));
+    }
+
+    private void DrawSteps(Grid flow, params (string Key, string Title, string Text, bool Off)[] steps)
+    {
+        flow.Children.Clear();
+        flow.ColumnDefinitions.Clear();
+        for (var i = 0; i < steps.Length; i++)
+        {
+            if (i > 0)
+            {
+                flow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+                var arrow = new FontIcon { Glyph = "\uE72A", FontSize = 12, Opacity = 0.6 };
+                Grid.SetColumn(arrow, i * 2 - 1);
+                flow.Children.Add(arrow);
+            }
+            flow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var (key, title, text, off) = steps[i];
+            var button = new Button
+            {
+                Style = (Style)Resources[key == _step ? "StepChosen" : off ? "StepOff" : "Step"],
+                Content = new StackPanel
+                {
+                    Children =
+                    {
+                        new TextBlock { Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+                        new TextBlock { Text = text, FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.WrapWholeWords },
+                    },
+                },
+            };
+            button.Click += (_, _) =>
+            {
+                if (key == "points")
+                {
+                    ShowTab("points");
+                }
+                else
+                {
+                    ShowStep(key);
+                }
+            };
+            Grid.SetColumn(button, i * 2);
+            flow.Children.Add(button);
+        }
+    }
+
+    private void MainMenu_Click(object sender, RoutedEventArgs e) => App.MainWindow?.OpenPage("main");
+
+    private void Predictions_Click(object sender, RoutedEventArgs e)
+    {
+        PointsPage.OpenNext("predictions");
+        App.MainWindow?.OpenPage("points");
+    }
+
+    // ---- backup -------------------------------------------------------------------------
+
+    private string _backupFolder = "";
+    private bool _fillingBackup;
+
+    private async Task LoadBackupsAsync() => ShowBackups(await AppServices.Bridge.SendCommandAsync("backup_list"));
+
+    private void ShowBackups(System.Text.Json.JsonElement? result)
+    {
+        if (BridgeError(result) is { } error)
+        {
+            BackupStatusText.Text = error;
+            return;
+        }
+        if (result is not { } data || !data.TryGetProperty("backups", out var backups))
+        {
+            return;
+        }
+        _backupFolder = data.GetProperty("folder").GetString() ?? "";
+        BackupList.Children.Clear();
+        foreach (var backup in backups.EnumerateArray())
+        {
+            string Text(string key) => backup.TryGetProperty(key, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() ?? "" : "";
+            var name = Text("name");
+            var made = DateTimeOffset.TryParse(Text("created_at"), out var at) ? at.ToLocalTime().ToString("d MMM yyyy, HH:mm") : name;
+            var size = backup.GetProperty("size").GetInt64();
+            var kind = Text("kind") switch { "auto" => "automatic", "before-restore" => "before a restore", _ => "" };
+            var delete = new Button { Content = "Delete" };
+            delete.Click += async (_, _) =>
+            {
+                if (await ConfirmAsync("Delete this backup?", $"The backup of {made} is deleted for good.", "Delete"))
+                {
+                    ShowBackups(await AppServices.Bridge.SendCommandAsync("backup_delete", new { name }));
+                }
+            };
+            var save = new Button { Content = "Save a copy" };
+            save.Click += async (_, _) => await SaveBackupCopyAsync(name);
+            var restore = new Button { Content = "Restore" };
+            restore.Click += async (_, _) => await RestoreAsync(new { name }, $"the backup of {made}");
+            BackupList.Children.Add(new SettingRow
+            {
+                Title = made,
+                Hint = string.Join(" \u00B7 ", new[] { kind, size >= 1048576 ? $"{size / 1048576.0:0.0} MB" : $"{Math.Max(1, size / 1024)} KB" }.Where(s => s.Length > 0)),
+                Control = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { delete, save, restore } },
+            });
+        }
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string text, string action)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot, Title = title, Content = text, PrimaryButtonText = action, CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowThemedAsync() == ContentDialogResult.Primary;
+    }
+
+    private async void Backup_Click(object sender, RoutedEventArgs e)
+    {
+        BackupButton.IsEnabled = false;
+        var result = await AppServices.Bridge.SendCommandAsync("backup_create");
+        BackupButton.IsEnabled = true;
+        BackupStatusText.Text = result is null ? "Backup failed. See Logging." : "Backup made.";
+        ShowBackups(result);
+    }
+
+    private void BackupFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_backupFolder.Length == 0)
+        {
+            return;
+        }
+        Directory.CreateDirectory(_backupFolder);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = _backupFolder, UseShellExecute = true });
+    }
+
+    private async Task SaveBackupCopyAsync(string name)
+    {
+        var picker = new FileSavePicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary, SuggestedFileName = Path.GetFileNameWithoutExtension(name) };
+        picker.FileTypeChoices.Add("StreamDrop Miner backup", [".zip"]);
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindow));
+        if (await picker.PickSaveFileAsync() is not { } file)
+        {
+            return;
+        }
+        try
+        {
+            await Task.Run(() => File.Copy(Path.Combine(_backupFolder, name), file.Path, overwrite: true));
+            BackupStatusText.Text = $"Saved {file.Name}. Keep it private: it holds your sign-ins.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            BackupStatusText.Text = $"Couldn't save the copy: {ex.Message}";
+        }
+    }
+
+    private async void RestoreFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (await PickFileAsync([".zip"], "Pick a backup") is { } path)
+        {
+            await RestoreAsync(new { path }, Path.GetFileName(path));
+        }
+    }
+
+    private async Task RestoreAsync(object payload, string label)
+    {
+        if (!await ConfirmAsync("Restore this backup?",
+            $"Restoring {label} replaces all accounts, settings, queue and history here. What's here now is saved as a backup first.", "Restore"))
+        {
+            return;
+        }
+        BackupStatusText.Text = "Restoring...";
+        var result = await AppServices.Bridge.SendCommandAsync("backup_restore", payload);
+        if (result is null || BridgeError(result) is not null)
+        {
+            BackupStatusText.Text = BridgeError(result) ?? "Restore failed. See Logging.";
+            return;
+        }
+        // the backend swaps the files when it starts
+        await AppServices.Bridge.RestartAsync();
+        await LoadAsync();
+        await LoadBackupsAsync();
+        _ = State.LoadDropHistoryAsync();
+        _ = State.LoadRewardHistoryAsync();
+        _ = State.LoadTwitchDropsAsync();
+        BackupStatusText.Text = "Backup restored.";
+    }
+
+    private async void AutoBackup_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_fillingBackup || _loading || AutoBackupBox.SelectedItem is not ComboBoxItem { Tag: string every })
+        {
+            return;
+        }
+        await AppServices.Bridge.SendCommandAsync("update_settings", new { auto_backup = every });
     }
 
     // ---- Twitch drops: which channels count -----------------------------------------------------
@@ -153,12 +352,12 @@ public sealed partial class SettingsPage : Page
 
     private void ShowDropsModeNote()
     {
-        TwitchDropsModeNote.Text = ((TwitchDropsModeBox.SelectedItem as ComboBoxItem)?.Tag as string) switch
+        TwitchDropsModeRow.Hint = ((TwitchDropsModeBox.SelectedItem as ComboBoxItem)?.Tag as string) switch
         {
-            "off" => "No Twitch drops are farmed.",
-            "followed" => "Drops only count on channels you follow that stream the game. Campaigns you Add on Browse drops may still use the top stream.",
-            "auto" => "A channel you follow comes first. Campaigns you Add and games on your games list (General) use the top stream when none of yours is live. When none of those can run, the next campaign in your Twitch order on the Main menu runs on the top stream.",
-            "all" => "A channel you follow comes first, otherwise the top stream with drops, for every Twitch campaign.",
+            "off" => "No Twitch drops are farmed",
+            "followed" => "Campaigns you add may still use the top stream",
+            "auto" => "Top stream for campaigns you add and your games, then for the next campaign in your order",
+            "all" => "Top stream for every campaign when none of yours is live",
             _ => "",
         };
     }
@@ -172,6 +371,7 @@ public sealed partial class SettingsPage : Page
         }
         var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { ["twitch_drops_mode"] = mode });
         if (result.HasValue) State.ApplyBackendState(result.Value);
+        DrawFlow();
         _ = State.LoadTwitchDropsAsync();
     }
 
@@ -221,7 +421,7 @@ public sealed partial class SettingsPage : Page
         NotifyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         foreach (var _ in Channels)
         {
-            NotifyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            NotifyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
         }
 
         var configured = new Dictionary<string, bool> { ["app"] = true, ["discord"] = State.DiscordSet, ["pushover"] = State.PushoverSet };
@@ -291,7 +491,6 @@ public sealed partial class SettingsPage : Page
                     Spacing = 8,
                     Children = { new TextBlock { Text = game }, new FontIcon { Glyph = "\uE711", FontSize = 10 } },
                 },
-                Margin = new Thickness(0, 0, 6, 4),
                 Padding = new Thickness(12, 4, 10, 4),
                 CornerRadius = new CornerRadius(14),
             };
@@ -299,7 +498,7 @@ public sealed partial class SettingsPage : Page
             remove.Click += async (_, _) => await SaveAutoGamesAsync(State.AutoAddGames.Where(g => g != game).ToList());
             AutoGamesPanel.Children.Add(remove);
         }
-        AutoGamesEmpty.Visibility = State.AutoAddGames.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        DrawFlow();
 
         var wasLoading = _loading;
         _loading = true;
@@ -461,14 +660,23 @@ public sealed partial class SettingsPage : Page
         FarmChannelBox.Text = ChannelName(State.FarmChannel);
         SetThemeSelection(State.ThemeMode);
         SetLanguageSelection(State.Language);
-        BrowserPathsText.Text = $"Chromedriver: {Empty(State.ChromedriverPath)}   Extension: {Empty(State.ExtensionPath)}";
+        ShowBrowserPaths();
         ParallelAccountsSwitch.IsOn = State.ParallelAccounts;
         NotificationsSwitch.IsOn = State.Notifications;
         CloseToTraySwitch.IsOn = State.CloseToTray;
         StartWithWindowsSwitch.IsOn = StartupRegistration.IsEnabled;
-        UpdateStatusText.Text = $"Version {UpdateService.CurrentVersion.ToString(3)}";
+        VersionRow.Hint = UpdateService.CurrentVersion.ToString(3);
         ApplyTheme(State.ThemeMode);
         _loading = false;
+        ShowDropsMode();
+        await LoadTwitchSwitchesAsync();
+        DrawFlow();
+    }
+
+    private void ShowBrowserPaths()
+    {
+        ChromedriverRow.Hint = Empty(State.ChromedriverPath);
+        ExtensionRow.Hint = Empty(State.ExtensionPath);
     }
 
     private ToggleSwitch[] TwitchSwitches => [TwitchPointsSwitch, TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch];
@@ -489,6 +697,10 @@ public sealed partial class SettingsPage : Page
         }
         _fillingTwitch = false;
         UpdateTwitchSwitches();
+        _fillingBackup = true;
+        var every = settings.TryGetProperty("auto_backup", out var auto) ? auto.GetString() : "off";
+        AutoBackupBox.SelectedItem = AutoBackupBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == every) ?? AutoBackupBox.Items[0];
+        _fillingBackup = false;
     }
 
     private void UpdateTwitchSwitches()
@@ -548,7 +760,7 @@ public sealed partial class SettingsPage : Page
         if (e.Key == Windows.System.VirtualKey.Enter)
         {
             // Moving focus away saves the channel.
-            CheckUpdatesButton.Focus(FocusState.Programmatic);
+            AutoClaimRewardsSwitch.Focus(FocusState.Programmatic);
         }
     }
 
@@ -582,9 +794,9 @@ public sealed partial class SettingsPage : Page
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
     {
         CheckUpdatesButton.IsEnabled = false;
-        UpdateStatusText.Text = "Checking for updates...";
+        VersionRow.Hint = "Checking for updates...";
         var update = App.MainWindow is null ? null : await App.MainWindow.CheckForUpdatesAsync(userRequested: true);
-        UpdateStatusText.Text = update is null
+        VersionRow.Hint = update is null
             ? $"Version {UpdateService.CurrentVersion.ToString(3)} is the latest."
             : $"Version {update.Version.ToString(3)} is available. See the banner at the top.";
         CheckUpdatesButton.IsEnabled = true;
@@ -765,8 +977,8 @@ public sealed partial class SettingsPage : Page
         PushoverUserBox.PlaceholderText = State.PushoverUserHint.Length > 0 ? $"Saved: {State.PushoverUserHint}" : "From pushover.net";
         PushoverTokenBox.PlaceholderText = State.PushoverTokenHint.Length > 0
             ? $"Saved: {State.PushoverTokenHint}" : "Create an application on pushover.net";
-        NotifyStatusText.Text = set.Count > 0
-            ? $"Saved: {string.Join(" and ", set)}. Keys are not shown again; enter new ones to replace them."
+        NotifyKeysRow.Hint = set.Count > 0
+            ? $"Saved: {string.Join(" and ", set)}. Enter a new key to replace one."
             : "Nothing set yet.";
         BuildNotifyGrid();
         ShowNotifySites();
@@ -788,7 +1000,7 @@ public sealed partial class SettingsPage : Page
         {
             if (user.Length == 0 || token.Length == 0)
             {
-                NotifyStatusText.Text = "Enter both the Pushover user key and the application token.";
+                NotifyKeysRow.Hint = "Enter both the Pushover user key and the application token.";
                 return;
             }
             payload["pushover_user"] = user;
@@ -796,13 +1008,13 @@ public sealed partial class SettingsPage : Page
         }
         if (payload.Count == 0)
         {
-            NotifyStatusText.Text = "Enter a Discord webhook or Pushover keys first.";
+            NotifyKeysRow.Hint = "Enter a Discord webhook or Pushover keys first.";
             return;
         }
         var result = await AppServices.Bridge.SendCommandAsync("update_settings", payload);
         if (BridgeError(result) is { } error)
         {
-            NotifyStatusText.Text = error;
+            NotifyKeysRow.Hint = error;
             return;
         }
         if (result.HasValue) State.ApplyBackendState(result.Value);
@@ -812,10 +1024,10 @@ public sealed partial class SettingsPage : Page
 
     private async void NotifyTest_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
-        NotifyStatusText.Text = "Sending...";
+        NotifyKeysRow.Hint = "Sending...";
         var result = await AppServices.Bridge.SendCommandAsync("test_notification");
-        NotifyStatusText.Text = BridgeError(result)
-            ?? (result is { } value && value.TryGetProperty("message", out var message) ? message.GetString() : "Sent");
+        NotifyKeysRow.Hint = BridgeError(result)
+            ?? (result is { } value && value.TryGetProperty("message", out var message) ? message.GetString() ?? "Sent" : "Sent");
     }
 
     private async void NotifyClear_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
@@ -853,7 +1065,8 @@ public sealed partial class SettingsPage : Page
         {
             State.ApplyBackendState(result.Value);
             FarmChannelBox.Text = ChannelName(State.FarmChannel);
-            BrowserPathsText.Text = $"Chromedriver: {Empty(State.ChromedriverPath)}   Extension: {Empty(State.ExtensionPath)}";
+            ShowBrowserPaths();
+            DrawFlow();
         }
     }
 

@@ -27,6 +27,7 @@ services:
       # KDM_LOW_BANDWIDTH: "0"        # let Settings choose the stream resolution (default 160p)
     volumes:
       - ./data:/data                  # your Kick login and settings; keep this folder private
+      - ./backups:/backups            # backups made under Settings > App; just as private
 ```
 
 The same file is in [`docker/docker-compose.yml`](docker-compose.yml).
@@ -51,6 +52,22 @@ at `/vnc/`, behind the same password; no extra port is needed.
 The login is saved in `/data`, like the Windows app saves it in
 `%LOCALAPPDATA%\KickDropsMiner`. Set `KDM_VNC=0` to turn the container's browser
 viewer off.
+
+## The lite image
+
+`ghcr.io/blamethedns/streamdropminer:lite` leaves out Chrome, the virtual screen and the browser
+viewer, so it's a lot smaller. It watches and claims the way light mode does. Twitch works the same.
+
+What you give up:
+
+- **No Chrome to fall back to.** When Kick stops counting light mode for a drop, the normal image switches
+  to Chrome; lite tells you and keeps trying.
+- **Kick sign-in needs a login code.** Accounts → Add Kick account has a small browser extension that copies
+  your Kick login from your own Chrome, Edge or Brave. Paste the code and you're in. Or restore a backup from
+  the normal image. When Kick's login expires, copy a new code.
+
+It uses the same `/data` and `/backups`, so you can switch between the two by changing the tag. You
+don't need `shm_size` for it.
 
 ## What is saved, and what isn't
 
@@ -78,6 +95,19 @@ Everything else (auto-start, parallel accounts, reward cases, stream
 resolution) is under Settings in the web interface and is saved in
 `/data/config.json`.
 
+## Backups and moving to another host
+
+Settings → App → **Backup** puts everything in one zip in `/backups`: settings, queue, Kick and
+Twitch sign-ins, points, drops and subs history, and push devices. Turn on an automatic backup
+there too (every day or week, the last 7 are kept). Map `/backups` to a folder on the host, or
+the files vanish when the container is recreated.
+
+To move: copy the zip into the new container's `/backups` folder, or choose the file on the same page,
+and press **Restore**. It replaces what's there and restarts by itself; the data from before is
+saved as a backup first. Don't let two containers run on the same accounts.
+
+The zip holds your sign-ins, so treat it like `/data`.
+
 ## Resources
 
 Each stream is one Chrome: count on 300–500 MB of memory per stream. One
@@ -100,5 +130,5 @@ From the repository root:
 
 ```sh
 docker build -f docker/Dockerfile -t streamdropminer .
-docker run -d --shm-size=1g -p 8080:8080 -e KDM_WEB_PASSWORD=change-me -v ./data:/data streamdropminer
+docker run -d --shm-size=1g -p 8080:8080 -e KDM_WEB_PASSWORD=change-me -v ./data:/data -v ./backups:/backups streamdropminer
 ```

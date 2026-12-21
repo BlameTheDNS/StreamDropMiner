@@ -15,6 +15,7 @@ from core.service.campaigns import CampaignsMixin
 from core.service.notifications import NotificationsMixin
 from core.service.planner import PlannerMixin
 from core.service.transfer import TransferMixin
+from core.service.backups import AUTO_BACKUP_SECONDS, BackupsMixin
 from core.service.drop_history import DropHistoryMixin
 from core.service.points import PointsMixin
 from core.service.twitch import TwitchMixin
@@ -30,7 +31,7 @@ TWITCH_DROP_MODES = {"off": (False, False, False), "followed": (True, False, Tru
 
 class WinUIBackend(
     AccountsMixin, QueueMixin, RewardCasesMixin, FarmMixin, ProgressMixin, CampaignsMixin, NotificationsMixin,
-    PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin, TwitchMixin, KickSubsMixin,
+    PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin, TwitchMixin, KickSubsMixin, BackupsMixin,
 ):
     """Small command service that owns queue workers outside any UI toolkit."""
 
@@ -91,6 +92,7 @@ class WinUIBackend(
         threading.Thread(target=self._planner_loop, daemon=True).start()
         self._twitch_init()
         self._kick_subs_init()
+        self._backups_init()
 
     def handle(self, command, payload=None):
         payload = payload or {}
@@ -111,6 +113,10 @@ class WinUIBackend(
             "push_test": self.push_test,
             "export_data": self.export_data,
             "import_data": self.import_data,
+            "backup_list": self.backup_list,
+            "backup_create": self.backup_create,
+            "backup_delete": self.backup_delete,
+            "backup_restore": self.backup_restore,
             "add_auto_games_now": self.add_auto_games_now,
             "view_session": self.view_session,
             "delete_finished": self.delete_finished,
@@ -120,6 +126,7 @@ class WinUIBackend(
             "remove_account": self.remove_account,
             "rename_account": self.rename_account,
             "start_login": self.start_login,
+            "login_with_code": self.login_with_code,
             "login_password": self.login_password,
             "login_code": self.login_code,
             "finish_login": self.finish_login,
@@ -179,6 +186,7 @@ class WinUIBackend(
                 "twitch_accounts": self.twitch_accounts_state(),
                 "settings": {
                     "mute": self.config.mute,
+                    "auto_backup": getattr(self.config, "auto_backup", "off"),
                     "show_in_viewer": bool(getattr(self.config, "show_in_viewer", True)),
                     "notify_events": notify.routes(self.config),
                     "notify_event_names": notify.EVENTS,
@@ -289,6 +297,8 @@ class WinUIBackend(
                     if name and name.lower() not in {g.lower() for g in games}:
                         games.append(name)
                 self.config.auto_add_games = games[:30]
+            if payload.get("auto_backup") in ("off", *AUTO_BACKUP_SECONDS):
+                self.config.auto_backup = payload["auto_backup"]
             if "auto_add_account" in payload:
                 self.config.auto_add_account = str(payload.get("auto_add_account") or "")
             if payload.get("auto_add_games"):

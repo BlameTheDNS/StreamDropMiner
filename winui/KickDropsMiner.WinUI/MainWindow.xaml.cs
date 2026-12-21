@@ -165,6 +165,16 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>Goes to a page by its menu tag, like a click in the menu.</summary>
+    public void OpenPage(string tag)
+    {
+        var item = NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().FirstOrDefault(i => (i.Tag as string) == tag);
+        if (item is not null)
+        {
+            NavView.SelectedItem = item;
+        }
+    }
+
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (args.IsSettingsSelected)

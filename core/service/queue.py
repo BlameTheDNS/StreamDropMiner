@@ -447,7 +447,7 @@ class QueueMixin:
             self._mark_waiting_for_live(item_id)
             return
         if current_live is None:
-            self._log_item(item, "Could not verify live status; trying the current creator in Chrome")
+            self._log_item(item, "Could not verify live status; trying the current creator anyway")
 
         domain = domain_from_url(url)
         if not domain:
@@ -537,7 +537,9 @@ class QueueMixin:
 
         A drop whose light player Kick stopped counting stays on Chrome until the app restarts.
         """
-        if not getattr(self.config, "light_mode", False) or not kick_viewer.available():
+        if not kick_viewer.available():
+            return False
+        if not getattr(self.config, "light_mode", False) and chrome_available():
             return False
         if "kick.com" not in (domain_from_url(url) or ""):
             return False
@@ -547,7 +549,7 @@ class QueueMixin:
 
     def _fall_back_to_chrome(self, item, worker):
         """Called when Kick stopped counting a light player (lock held): restart the drop with Chrome."""
-        if not getattr(worker, "light", False) or getattr(worker, "switch_to_chrome", False):
+        if not getattr(worker, "light", False) or getattr(worker, "switch_to_chrome", False) or not chrome_available():
             return False
         self.__dict__.setdefault("_chrome_only", set()).add(item.get("id"))
         self._log_item(item, "Kick isn't counting light mode for this drop; switching to the Chrome player")

@@ -100,3 +100,26 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: KDM_VERSION=${{ needs.check.outputs.version }}
           cache-from: type=gha
+      - name: Lite tags
+        id: lite
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: |
+            latest=false
+            suffix=-lite
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=lite,suffix=
+      - name: Build and push lite
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: lite
+          push: true
+          tags: ${{ steps.lite.outputs.tags }}
+          labels: ${{ steps.lite.outputs.labels }}
+          build-args: KDM_VERSION=${{ needs.check.outputs.version }}
+          cache-from: type=gha,scope=lite

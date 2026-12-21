@@ -127,7 +127,7 @@
                         </StackPanel>
                     </Grid>
                 </NavigationViewItem>
-                <NavigationViewItem Tag="settings">
+                <NavigationViewItem Tag="settings" AutomationProperties.Name="Settings">
                     <NavigationViewItem.Content>
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>

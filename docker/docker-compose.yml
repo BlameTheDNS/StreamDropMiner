@@ -17,3 +17,4 @@ services:
       # KDM_LOW_BANDWIDTH: "0"        # let Settings choose the stream resolution (default 160p)
     volumes:
       - ./data:/data                  # your Kick login and settings; keep this folder private
+      - ./backups:/backups            # backups made under Settings > App; just as private
