@@ -4,6 +4,7 @@ import socket
 import threading
 import time
 import unittest
+from unittest import mock
 
 from core.twitch import miner as m
 from core.twitch import ws as websocket
@@ -108,6 +109,37 @@ class MinerTests(unittest.TestCase):
         for c in off.channels.values():
             c.went_live("b")
         self.assertEqual(["shroud", "b0aty"], [c.login for c in off._pick()])
+
+    def test_favourites_then_sub_bonus_then_balance(self):
+        settings = {"twitch_favourites": ["enardo"]}
+        miner, _ = make_miner(settings)
+        for c in miner.channels.values():
+            c.went_live("b" + c.id)
+            c.streak_done = True
+        self.assertEqual(["enardo", "shroud"], [c.login for c in miner._pick()])
+        miner.channels["11"].bonus = 0.2
+        self.assertEqual(["enardo", "b0aty"], [c.login for c in miner._pick()])
+        settings["twitch_favourites"] = ["shroud", "enardo"]
+        self.assertEqual(["shroud", "enardo"], [c.login for c in miner._pick()])
+        miner.channels["11"].streak_done = False  # an open streak still goes before a favourite
+        self.assertEqual(["b0aty", "shroud"], [c.login for c in miner._pick()])
+
+    def test_streaks_survive_a_restart_but_not_a_new_stream(self):
+        saved = FakeStore({})
+        miner, _ = make_miner()
+        miner.memory = saved
+        for cid in ("10", "11"):
+            miner.channels[cid].went_live("b" + cid)
+            miner.channels[cid].streak_done = True
+        miner.channels["10"].watched = 5000
+        miner._remember_streaks(now=True)
+        again, _ = make_miner()
+        again.memory = saved
+        again._recall_streaks()
+        again.channels["10"].went_live("b10")
+        again.channels["11"].went_live("another")
+        self.assertEqual((m.STREAK_SECONDS, True), (again.channels["10"].watched, again.channels["10"].streak_done))
+        self.assertEqual((0, False), (again.channels["11"].watched, again.channels["11"].streak_done))
 
     def test_new_stream_reopens_the_streak(self):
         c = m.Channel("1", "x", "x")
@@ -387,6 +419,97 @@ class ParseCampaignTests(unittest.TestCase):
         self.assertIsNone(tw.parse_campaign(raw)["allowed"])
 
 
+class FakeHermes:
+    """Twitch's live connection: refuses your own topics until the sign-in is done, and answers that last."""
+
+    def __init__(self, refuse=0):
+        self.sent, self.inbox, self.signed_in, self.refuse = [], [], False, refuse
+
+    def __call__(self, *_args, **_kwargs):
+        return self
+
+    def connect(self):
+        self.inbox.append({"type": "welcome", "welcome": {"keepaliveSec": 10}})
+
+    def send(self, text):
+        message = json.loads(text)
+        self.sent.append(message["type"])
+        if message["type"] == "authenticate":
+            self.inbox.append({"type": "authenticateResponse", "authenticateResponse": {"result": "ok"}})
+            return
+        sub = message["subscribe"]
+        topic = sub["pubsub"]["topic"]
+        ok = self.signed_in or "-user" not in topic
+        if ok and "community-points-user" in topic and self.refuse:
+            self.refuse -= 1
+            ok = False
+        self.inbox.append({"type": "subscribeResponse", "subscribeResponse": {
+            "subscription": {"id": sub["id"]}, **({"result": "ok"} if ok else {"result": "error", "error": "unauthorized"})}})
+        if ok and "community-points-user" in topic:
+            self.inbox.append({"type": "notification", "notification": {
+                "subscription": {"id": sub["id"]}, "pubsub": json.dumps({"type": "points-earned", "data": {
+                    "balance": {"channel_id": "10", "balance": 5}, "point_gain": {"total_points": 10, "reason_code": "WATCH"}}})}})
+
+    def recv(self, _timeout=None):
+        if not self.inbox:
+            return self.idle()
+        message = self.inbox.pop(0)
+        self.signed_in = self.signed_in or message["type"] == "authenticateResponse"
+        return json.dumps(message)
+
+    def close(self):
+        pass
+
+
+class LiveConnectionTests(unittest.TestCase):
+    def run_socket(self, hermes, idles=1):
+        miner, out = make_miner()
+        miner.state = "running"
+        left = [idles]
+
+        def idle():
+            left[0] -= 1
+            if left[0] < 0:
+                miner._stop.set()
+            return json.dumps({"type": "keepalive"})
+
+        hermes.idle = idle
+        miner._sleep = lambda seconds: miner._stop.is_set()
+        with mock.patch.object(m, "WebSocket", hermes):
+            miner._socket_loop(["community-points-user-v1.1", "raid.10"], miner._topics_version, miner._gen)
+        return out
+
+    def test_subscribes_only_after_the_sign_in(self):
+        hermes = FakeHermes()
+        out = self.run_socket(hermes)
+        self.assertEqual(["authenticate", "subscribe", "subscribe"], hermes.sent)
+        self.assertEqual(5, out["points"][-1][2])
+        self.assertTrue(any("Live connection to Twitch is up" in line for line in out["logs"]))
+
+    def test_a_refused_topic_is_asked_again(self):
+        hermes = FakeHermes(refuse=2)
+        clock = [1000.0]
+
+        def tick():
+            clock[0] += 3
+            return clock[0]
+
+        with mock.patch.object(m.time, "monotonic", tick):
+            out = self.run_socket(hermes, idles=40)
+        self.assertEqual(5, out["points"][-1][2])
+
+    def test_the_check_finds_points_and_chests_without_it(self):
+        miner, out = make_miner()
+        miner.watching = [miner.channels["10"]]
+        miner.client.points_contexts = lambda logins: {"shroud": {"balance": 2_400_060, "claim_id": "c9", "bonus": 0.2}}
+        miner._check_points()
+        self.assertEqual([], out["points"])  # not yet
+        miner._points_checked_at -= m.POINTS_CHECK_SECONDS
+        miner._check_points()
+        self.assertEqual(2_400_060, out["points"][-1][2])
+        self.assertEqual([("10", "c9")], miner.client.claims)
+
+
 class WebSocketTests(unittest.TestCase):
     def test_handshake_text_ping_and_close(self):
         server = socket.socket()
@@ -487,6 +610,36 @@ class WatchNotifyTests(unittest.TestCase):
         self.assertEqual([("Oilrats", "Rust: Hoodie"), ("B0aty", "Rust: Hoodie")], sent)
 
 
+class SlotTests(unittest.TestCase):
+    """A drop you didn't ask for doesn't push out a channel that earns points."""
+
+    def miner(self, settings, live=("10", "11", "12"), on="12"):
+        rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
+        client = DropClient([rust], games={on: ("263490", "Rust", 50)}, streams=[rust_stream("99", "oilrats", 9000)])
+        client.drop_streams = lambda game, limit=30: [rust_stream("99", "oilrats", 9000), rust_stream(on, "x", 50)]
+        miner, _ = DropTests.miner(DropTests(), client, settings)
+        for cid, c in miner.channels.items():
+            c.streak_done = True
+            if cid not in live:
+                c.went_offline()
+        miner._sync_drops()
+        miner._choose_drop_target()
+        return miner.drop_target[0].login if miner.drop_target else None
+
+    def test_points_first(self):
+        points = {"twitch_drops_followed_only": True}
+        self.assertIsNone(self.miner(points))  # enardo is third: a slot for it would cost points
+        self.assertEqual("b0aty", self.miner(points, on="11"))  # watched anyway
+        self.assertEqual("enardo", self.miner(points, live=("12",)))  # a slot is free
+        self.assertEqual("enardo", self.miner({**points, "twitch_added_drops": ["c1"]}))  # asked for
+
+    def test_both_uses_followed_channels_and_a_spare_slot(self):
+        self.assertEqual("enardo", self.miner({}))
+        self.assertIsNone(self.miner({}, live=("10", "11")))
+        self.assertEqual("oilrats", self.miner({}, live=("10",)))
+        self.assertEqual("oilrats", self.miner({"twitch_points": False}, live=("10", "11")))
+
+
 class FallbackTests(unittest.TestCase):
     def test_with_nothing_else_the_next_campaign_uses_the_top_stream(self):
         apex = campaign("c2", "Apex", "511224", "2098-01-01T00:00:00Z", [("d2", "Charm", 60)])
@@ -494,6 +647,10 @@ class FallbackTests(unittest.TestCase):
         client.drop_streams = lambda game, limit=30: client.streams
         miner, _ = DropTests.miner(DropTests(), client, {})
         miner._sync_drops()
+        miner._choose_drop_target()
+        self.assertIsNone(miner.drop_target)  # both slots earn points on followed channels
+        for cid in ("11", "12"):
+            miner.channels[cid].went_offline()
         miner._choose_drop_target()
         self.assertEqual("big", miner.drop_target[0].login)
 

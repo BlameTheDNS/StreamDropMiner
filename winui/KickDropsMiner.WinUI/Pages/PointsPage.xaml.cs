@@ -23,7 +23,7 @@ public sealed partial class PointsPage : Page
     private static readonly string[] StrategyLabels = ["Smart", "Most voted", "High odds", "Best odds %", "Smart money", "Always side 1", "Always side 2"];
     private static readonly string[] StrategyHelps =
     [
-        "Bets on the side most people pick, unless the gap is small: then on the side with the most points.",
+        "Bets on the side most people pick, unless it's close: then on the side that pays out the most.",
         "Bets on the side most people picked.",
         "Bets on the side that pays out the most.",
         "Bets on the side with the best chance by odds.",
@@ -31,6 +31,9 @@ public sealed partial class PointsPage : Page
         "Always bets on the first side.",
         "Always bets on the second side.",
     ];
+    // History also has the last 1 and 3 days; the overview draws whole days
+    private static readonly string[] HistoryLabels = ["1 day", "3 days", .. RangeLabels];
+    private static readonly int[] HistoryDaysList = [1, 3, .. RangeDaysList];
     private static string _lastTab = "channels";
 
     /// <summary>Opens the page on this tab next time (for links from other pages).</summary>
@@ -53,8 +56,8 @@ public sealed partial class PointsPage : Page
         _filling = true;
         RangeBox.ItemsSource = RangeLabels.ToList();
         RangeBox.SelectedIndex = 1;
-        HistoryRange.ItemsSource = RangeLabels.ToList();
-        HistoryRange.SelectedIndex = 1;
+        HistoryRange.ItemsSource = HistoryLabels.ToList();
+        HistoryRange.SelectedIndex = 3;
         StrategyBox.ItemsSource = StrategyLabels.ToList();
         _filling = false;
         AppServices.State.PageEvent += State_PageEvent;
@@ -417,7 +420,7 @@ public sealed partial class PointsPage : Page
             return;
         }
         var result = await AppServices.Bridge.SendCommandAsync("points_channel",
-            new { account = channel.Account, channel = channel.Channel, days = RangeDays(HistoryRange) });
+            new { account = channel.Account, channel = channel.Channel, days = HistoryRange.SelectedIndex >= 0 ? HistoryDaysList[HistoryRange.SelectedIndex] : 30 });
         if (result is not { } data || !data.TryGetProperty("series", out var series))
         {
             return;

@@ -493,3 +493,12 @@ tr.clickable:hover { background: var(--surface-2); }
 #login-paste-form [data-waypanel] p { margin-top: 8px; }
 #login-paste-box { display: flex; flex-direction: column; gap: 6px; max-width: 460px; }
 #login-paste-box.hidden { display: none; }
+
+/* Twitch: what matters most, and what the two watch slots do */
+.goals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
+.goals .step + .step::before { content: none; }
+.slots-head { margin: 16px 0 6px; }
+.slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 8px; }
+.slot { padding: 10px 14px; border-radius: 8px; background: color-mix(in srgb, var(--twitch) 9%, transparent); }
+.slot b, .slot span { display: block; }
+#twitch-goal { scroll-margin-top: 12px; }

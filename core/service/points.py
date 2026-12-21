@@ -321,7 +321,18 @@ class PointsMixin:
             return {"ok": False, "error": "No channel given"}
         days = int((payload or {}).get("days") or 30)
         series, events = self._read_points(account or "", channel)
-        if days > 0:
+        if 0 < days <= 3:
+            # the last 24 (or 72) hours up to now, with the balance it started from
+            now = int(time.time() * 1000)
+            since = now - days * DAY_MS
+            start = _value_at(series, since)
+            series = [p for p in series if p[0] > since]
+            if start is not None:
+                series.insert(0, [since, start])
+            if series:
+                series.append([now, series[-1][1]])
+            events = [e for e in events if e[0] >= since]
+        elif days > 0:
             since = _local_midnight_ms() - (days - 1) * DAY_MS
             series = [p for p in series if p[0] >= since]
             events = [e for e in events if e[0] >= since]

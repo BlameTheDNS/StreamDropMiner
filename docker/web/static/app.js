@@ -161,6 +161,7 @@ function showSettingsTab(path) {
   if (!document.querySelector(`#settings-tabs [data-tab="${tab}"]`)) tab = "drops";
   settingsTab = tab;
   if (tab === "drops" && step && document.querySelector(`[data-steppanel="${step}"]`)) settingsStep = step;
+  const toTwitch = tab === "drops" && step === "twitch";  // Twitch has its own part on this tab
   document.querySelectorAll("#settings-tabs [data-tab]").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tab);
     b.setAttribute("aria-selected", b.dataset.tab === tab ? "true" : "false");
@@ -171,7 +172,8 @@ function showSettingsTab(path) {
     b.setAttribute("aria-pressed", b.dataset.step === settingsStep ? "true" : "false");
   });
   document.querySelectorAll("[data-steppanel]").forEach((p) => p.classList.toggle("hidden", p.dataset.steppanel !== settingsStep));
-  if (tab === "drops") fillGameSuggestions();
+  if (tab === "drops") { fillGameSuggestions(); fillFavouriteSuggestions(); }
+  if (toTwitch) $("twitch-goal").scrollIntoView();
   if (tab === "app") loadBackups();
   syncHash();
 }
@@ -204,10 +206,6 @@ function renderFlow(settings) {
   step("step-queue", queued ? `${queued} drop${queued === 1 ? "" : "s"}, in your order` : "Empty", !queued);
   const cases = settings.auto_claim_rewards && settings.farm_reward_cases;
   step("step-cases", cases ? "When no drop needs watching" : settings.auto_claim_rewards ? "Claimed, not watched for" : "Off", !cases);
-  const mode = settings.twitch_drops_mode || "auto";
-  step("step-followed", mode === "off" ? "Off" : "Always first", mode === "off");
-  step("step-top", { off: "Off", followed: "Only for campaigns you add", auto: "Your games, or nothing else to do", all: "When none of yours is live" }[mode], mode === "off" || mode === "followed");
-  step("step-points", settings.twitch_points ? "With the watch time left over" : "Off", !settings.twitch_points);
 }
 document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
 
@@ -896,10 +894,10 @@ function renderTwitchQueue() {
     const d = open.find((x) => x.current < x.required) || open[0] || c.drops[0] || { name: c.name, current: 0, required: 0 };
     const fallback = (state.settings?.twitch_drops_mode || "auto") === "auto";
     const claiming = !d.claimed && d.required > 0 && d.current >= d.required;
-    const status = paused ? "Stopped" : claiming ? "Claiming…" : c.watching ? "Watching" : finding.has(login) ? "Starting…" : c.anywhere ? "No channel live" : fallback ? "In line" : "Waiting for a channel you follow";
+    const status = paused ? "Stopped" : claiming ? "Claiming…" : c.watching ? "Watching" : finding.has(login) ? "Starting…" : c.anywhere ? "No channel live" : "In line";
     const tip = claiming ? "Fully watched. Twitch hands it out shortly and it gets claimed then." : c.watching ? "" : c.anywhere ? "No live stream with drops for this game right now."
-      : fallback ? "Runs on a channel you follow when one streams the game, or on the top stream when nothing above it can run."
-      : "Waits until a channel you follow streams this game. Add it to let it use the top stream.";
+      : fallback ? "Runs on a channel you follow when one streams the game, or on the top stream when a watch slot is free."
+      : "Runs when it costs no channel points. Add it to give it a watch slot, also on the top stream.";
     return queueRow(
       orderArrows(ids.indexOf(c.id), ids.length, (direction) => move(c.id, direction)),
       [h("div", { class: "drop-cell" },
@@ -1443,28 +1441,12 @@ $("login-finish").onclick = async () => {
 function renderSettings() {
   const settings = state.settings || {};
   // "Your games" are the ones on the games list (Settings, Drops); campaigns you Add always may use any channel.
-function twitchModeNote() {
-  $("twitch-drops-mode-note").textContent = {
-    off: "No Twitch drops are farmed",
-    followed: "Campaigns you add may still use the top stream",
-    auto: "Top stream for campaigns you add and your games, then for the next campaign in your order",
-    all: "Top stream for every campaign when none of yours is live",
-  }[$("twitch-drops-mode").value] || "";
-}
 $("notify-batch").onchange = async () => {
   const result = await command("update_settings", { notify_batch_seconds: Number($("notify-batch").value) });
   if (result.ok) toast("Saved", "Notifications");
 };
-$("twitch-drops-mode").onchange = async () => {
-  twitchModeNote();
-  const result = await command("update_settings", { twitch_drops_mode: $("twitch-drops-mode").value });
-  if (result.ok) toast("Saved", "Twitch drops");
-};
-
 document.querySelectorAll("[data-setting]").forEach((input) => { input.checked = !!settings[input.dataset.setting]; });
-  if (document.activeElement !== $("twitch-drops-mode")) $("twitch-drops-mode").value = settings.twitch_drops_mode || "auto";
   if (document.activeElement !== $("notify-batch")) $("notify-batch").value = String(settings.notify_batch_seconds ?? 60);
-  twitchModeNote();
   const set = [settings.discord_set && "Discord", settings.pushover_set && "Pushover"].filter(Boolean);
   // Saved keys show as their first three characters, e.g. "uQi***".
   $("discord-webhook").placeholder = settings.discord_hint ? `Saved: …/webhooks/${settings.discord_hint}` : "https://discord.com/api/webhooks/...";
@@ -1474,6 +1456,7 @@ document.querySelectorAll("[data-setting]").forEach((input) => { input.checked =
   renderNotifyTable(settings);
   renderAutoAdd(settings);
   renderFlow(settings);
+  renderGoal(settings);
   $("notify-state").textContent = set.length ? `Saved: ${set.join(" and ")}. Enter a new key to replace one.` : "Nothing set yet";
   if (document.activeElement !== $("farm-channel")) {
     $("farm-channel").value = (settings.farm_channel || "").replace(/^https?:\/\/(www\.)?kick\.com\//, "");
@@ -1492,9 +1475,10 @@ $("delete-finished").onclick = () => command("delete_finished");
 
 // ---- Points (Twitch channel points) ------------------------------------------
 
+const HISTORY_RANGES = [["1 day", 1], ["3 days", 3]];  // on History only: the overview draws whole days
 const RANGES = [["7 days", 7], ["30 days", 30], ["90 days", 90], ["1 year", 365], ["All time", 0]];
 const STRATEGIES = [
-  ["SMART", "Smart", "Bets on the side most people pick, unless the gap is small: then on the side with the most points."],
+  ["SMART", "Smart", "Bets on the side most people pick, unless it's close: then on the side that pays out the most."],
   ["MOST_VOTED", "Most voted", "Bets on the side most people picked."],
   ["HIGH_ODDS", "High odds", "Bets on the side that pays out the most."],
   ["PERCENTAGE", "Best odds %", "Bets on the side with the best chance by odds."],
@@ -1509,7 +1493,7 @@ const pointsRewards = {};  // "account|channel" -> twitch_rewards answer (or {lo
 let pointsTab = "channels";
 
 for (const id of ["pt-range", "ph-range"]) {
-  $(id).replaceChildren(...RANGES.map(([label, days]) => h("option", { value: days }, label)));
+  $(id).replaceChildren(...(id === "ph-range" ? [...HISTORY_RANGES, ...RANGES] : RANGES).map(([label, days]) => h("option", { value: days }, label)));
   $(id).value = "30";
 }
 $("bet-strategy").replaceChildren(...STRATEGIES.map(([value, label]) => h("option", { value }, label)));
@@ -1567,7 +1551,8 @@ function lineChart(el, points, markers = []) {
     add("line", { x1: L, x2: W - R, y1: y, y2: y, class: "grid-line" });
     add("text", { x: 0, y: y + 4, class: "axis" }, label(v));
   }
-  const day = (x) => new Date(x).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  const time = maxX - minX <= 4 * 864e5 ? { hour: "2-digit", minute: "2-digit" } : {};
+  const day = (x) => new Date(x).toLocaleString(undefined, { day: "numeric", month: "short", ...time });
   add("text", { x: X(minX), y: H - 4, class: "axis" }, day(minX));
   add("text", { x: X(maxX), y: H - 4, class: "axis", "text-anchor": "end" }, day(maxX));
   const line = points.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(" ");
@@ -2180,6 +2165,47 @@ $("import-file").addEventListener("change", async (e) => {
   const result = await command("import_data", { data: await file.text() });
   if (result.ok) toast("Imported", `${result.imported_accounts} account(s), ${result.imported_items} drop(s), ${result.imported_settings} setting(s).`);
 });
+
+// ---- Twitch: what matters most ----------------------------------------------------------
+
+function renderGoal(settings) {
+  const goal = settings.twitch_drops_mode || "auto";
+  document.querySelectorAll("[data-goal]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.goal === goal);
+    b.setAttribute("aria-pressed", b.dataset.goal === goal ? "true" : "false");
+  });
+  const favourites = settings.twitch_favourites || [];
+  const points = settings.twitch_points !== false;
+  const channels = points ? ["Your channels", favourites.length ? "Streaks, then favourites" : "Streaks, then the most points"] : ["Not used", "Collecting points is off"];
+  const first = {
+    off: channels,
+    followed: points ? ["Your channels", "Or a drop you added"] : ["A drop you added", "Others only on channels you follow"],
+    auto: ["Drops", "Ones you added, your games, or on a channel you follow"],
+    all: ["Drops", "Every campaign, also on the top stream"],
+  }[goal];
+  [["slot1", first[0]], ["slot1-note", first[1]], ["slot2", channels[0]], ["slot2-note", channels[1]]].forEach(([id, text]) => { $(id).textContent = text; });
+  $("favourites").replaceChildren(...favourites.map((name) => h("span", { class: "chip" }, name,
+    h("button", { class: "chip-x", "aria-label": `Remove ${name}`, title: "Remove",
+      onclick: () => command("update_settings", { twitch_favourites: favourites.filter((f) => f !== name) }) }, "×"))));
+}
+document.querySelectorAll("[data-goal]").forEach((b) => b.addEventListener("click", () =>
+  command("update_settings", { twitch_drops_mode: b.dataset.goal })));
+
+async function fillFavouriteSuggestions() {
+  const result = pointsChannels.length ? { channels: pointsChannels } : await command("points_overview", { days: 7 });
+  const names = [...new Set((result.channels || []).map((c) => c.channel).filter(Boolean))].sort();
+  $("favourite-list").replaceChildren(...names.map((n) => h("option", { value: n })));
+}
+async function addFavourite() {
+  const name = $("favourite-input").value.trim().replace(/^@|^(https?:\/\/)?(www\.)?twitch\.tv\//gi, "").toLowerCase();
+  if (!name) return;
+  if (!/^\w{1,25}$/.test(name)) { toast("Favourite channels", "That isn't a Twitch channel name."); return; }
+  const favourites = state.settings?.twitch_favourites || [];
+  if (!favourites.includes(name)) await command("update_settings", { twitch_favourites: [...favourites, name] });
+  $("favourite-input").value = "";
+}
+$("favourite-add").addEventListener("click", addFavourite);
+$("favourite-input").addEventListener("keydown", (e) => { if (e.key === "Enter") addFavourite(); });
 
 // ---- backup ---------------------------------------------------------------------------
 

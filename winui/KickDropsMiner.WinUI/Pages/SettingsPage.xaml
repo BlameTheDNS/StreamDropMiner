@@ -67,13 +67,6 @@
                             <TextBlock FontSize="16" FontWeight="SemiBold" Text="What gets watched" />
                         </StackPanel>
                         <Grid x:Name="KickFlow" Margin="0,4,0,0" />
-                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,20,0,4">
-                            <Border Padding="6,1" CornerRadius="3" Background="#9146FF" VerticalAlignment="Center">
-                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
-                            </Border>
-                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="Which channel is used" />
-                        </StackPanel>
-                        <Grid x:Name="TwitchFlow" Margin="0,4,0,0" />
                     <StackPanel x:Name="GamesPanel" Visibility="Collapsed">
                         <TextBlock Style="{StaticResource GroupTitle}" Text="Your games" />
                         <c:SettingRow Title="Games to farm by themselves" Hint="For Kick and Twitch"
@@ -119,20 +112,45 @@
                             <TextBox x:Name="FarmChannelBox" Width="300" PlaceholderText="Top live stream" LostFocus="FarmChannel_LostFocus" KeyDown="FarmChannel_KeyDown" />
                         </c:SettingRow>
                     </StackPanel>
-                    <StackPanel x:Name="TwitchDropsPanel" Visibility="Collapsed">
-                        <TextBlock Style="{StaticResource GroupTitle}" Text="Twitch drops" />
-                        <c:SettingRow x:Name="TwitchDropsModeRow" Title="Which channels count">
-                            <ComboBox x:Name="TwitchDropsModeBox" Width="300" SelectionChanged="TwitchDropsMode_SelectionChanged">
-                                <ComboBoxItem Content="Off" Tag="off" />
-                                <ComboBoxItem Content="Only channels you follow" Tag="followed" />
-                                <ComboBoxItem Content="Followed, then top (your games)" Tag="auto" />
-                                <ComboBoxItem Content="Followed, then top (all drops)" Tag="all" />
-                            </ComboBox>
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,20,0,4">
+                            <Border Padding="6,1" CornerRadius="3" Background="#9146FF" VerticalAlignment="Center">
+                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
+                            </Border>
+                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="What matters most?" />
+                        </StackPanel>
+                        <Grid x:Name="GoalFlow" Margin="0,4,0,0" ColumnSpacing="10" />
+                        <TextBlock Margin="0,14,0,6" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Twitch counts two channels at a time. This is what your two do:" />
+                        <Grid ColumnSpacing="10" Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Padding="14,10" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                <StackPanel>
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Slot 1" />
+                                    <TextBlock x:Name="Slot1Text" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="Slot1Note" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="1" Padding="14,10" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                <StackPanel>
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Slot 2" />
+                                    <TextBlock x:Name="Slot2Text" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="Slot2Note" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                        <c:SettingRow Title="Favourite channels" Hint="Watched for points before the others"
+                                      More="An open watch streak always goes first, because it pays the most for a few minutes of watching. After that your favourites, in the order you add them, then channels where a sub gives you extra points, then the ones where you have the most.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <AutoSuggestBox x:Name="FavouriteBox" Width="232" PlaceholderText="Channel name" TextChanged="Favourite_TextChanged" QuerySubmitted="Favourite_QuerySubmitted" />
+                                <Button Click="FavouriteAdd_Click" Content="Add" />
+                            </StackPanel>
                         </c:SettingRow>
-                        <c:SettingRow Title="Change the order">
+                        <c:WrapPanel x:Name="FavouritesPanel" Margin="0,8" />
+                        <c:SettingRow Title="Order of the drops">
                             <Button Click="MainMenu_Click" Content="Main menu" />
                         </c:SettingRow>
-                    </StackPanel>
                         <TextBlock Style="{StaticResource GroupTitle}" Text="Kick player" />
                         <c:SettingRow Title="Light mode" Hint="Watches without Chrome and without video"
                                       More="Switches a drop to the Chrome player when Kick stops counting it. Kick counts one stream per account, so don't watch Kick on the same account elsewhere (or in a second miner) meanwhile.">

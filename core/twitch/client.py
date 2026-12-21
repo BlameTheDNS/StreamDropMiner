@@ -283,7 +283,8 @@ class TwitchClient:
         return channels
 
     def points_contexts(self, logins):
-        """{login: {"balance": int|None, "claim_id": str|None, "points_enabled": bool}} in batches."""
+        """{login: {"balance": int|None, "claim_id": str|None, "points_enabled": bool, "bonus": float}} in batches.
+        bonus: how much extra a sub gives per minute there (0.2 for tier 1, 0 without one)."""
         out = {}
         for start in range(0, len(logins), 20):
             chunk = logins[start:start + 20]
@@ -293,7 +294,9 @@ class TwitchClient:
                 points = dig(data, "community", "channel", "self", "communityPoints") or {}
                 settings = dig(data, "community", "channel", "communityPointsSettings") or {}
                 out[login] = {"balance": points.get("balance"), "claim_id": dig(points, "availableClaim", "id"),
-                              "points_enabled": settings.get("isEnabled", True) is not False}
+                              "points_enabled": settings.get("isEnabled", True) is not False,
+                              "bonus": sum(float(m.get("factor") or 0) for m in points.get("activeMultipliers") or []
+                                           if isinstance(m, dict))}
         return out
 
     # Twitch's own rewards every channel can switch on; the rest are the channel's custom rewards.

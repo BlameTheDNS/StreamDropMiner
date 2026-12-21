@@ -150,7 +150,7 @@
             <label>Strategy<select id="bet-strategy"></select></label>
             <label>Bet this % of your points<input type="number" id="bet-percentage" min="1" max="100"></label>
             <label>Never more than (points)<input type="number" id="bet-max" min="10"></label>
-            <label>Smart: switch side when the gap is over %<input type="number" id="bet-gap" min="0" max="100"></label>
+            <label>Smart: it's close when the gap is under %<input type="number" id="bet-gap" min="0" max="100"></label>
             <label>Bet this many seconds before it closes<input type="number" id="bet-delay" min="1" max="300"></label>
             <label class="switch-row"><input type="checkbox" id="bet-stealth"> Stealth (never the top bet)</label>
           </div>
@@ -388,13 +388,6 @@
           <button class="step" data-step="queue"><b>Your queue</b><span id="step-queue"></span></button>
           <button class="step" data-step="cases"><b>Reward cases</b><span id="step-cases"></span></button>
         </div>
-        <div class="flow-head"><h3><span class="twitch-chip">Twitch</span>Which channel is used</h3></div>
-        <div class="flow">
-          <button class="step" data-step="twitch"><b>One you follow</b><span id="step-followed"></span></button>
-          <button class="step" data-step="twitch"><b>Top stream</b><span id="step-top"></span></button>
-          <button class="step" data-go="settings/points"><b>Channel points</b><span id="step-points"></span></button>
-        </div>
-
         <div class="step-panel" data-steppanel="games">
           <h3>Your games</h3>
           <div class="set-row" data-more="Kick: new and upcoming drops of these games join your queue as soon as Kick lists them (checked every 15 minutes). A drop you remove isn't added again. Twitch: campaigns of these games are farmed without adding them.">
@@ -427,18 +420,29 @@
             <input id="farm-channel" placeholder="Top live stream">
           </div>
         </div>
-        <div class="step-panel" data-steppanel="twitch">
-          <h3>Twitch drops</h3>
-          <div class="set-row">
-            <div class="set-label"><label for="twitch-drops-mode">Which channels count</label><small id="twitch-drops-mode-note"></small></div>
-            <select id="twitch-drops-mode">
-              <option value="off">Off</option>
-              <option value="followed">Only channels you follow</option>
-              <option value="auto">Followed, then top (your games)</option>
-              <option value="all">Followed, then top (all drops)</option>
-            </select>
+        <div id="twitch-goal">
+          <h3><span class="twitch-chip">Twitch</span>What matters most?</h3>
+          <div class="goals">
+            <button class="step" data-goal="followed"><b>Points</b><span>Your channels first</span></button>
+            <button class="step" data-goal="auto"><b>Both</b><span>A bit of each</span></button>
+            <button class="step" data-goal="all"><b>Drops</b><span>As many as possible</span></button>
+            <button class="step" data-goal="off"><b>No drops</b><span>Points only</span></button>
           </div>
-          <div class="set-row"><div class="set-label">Change the order</div><button data-go="main">Main menu</button></div>
+          <p class="muted small slots-head">Twitch counts two channels at a time. This is what your two do:</p>
+          <div class="slots">
+            <div class="slot"><span class="muted small">Slot 1</span><b id="slot1"></b><span class="muted small" id="slot1-note"></span></div>
+            <div class="slot"><span class="muted small">Slot 2</span><b id="slot2"></b><span class="muted small" id="slot2-note"></span></div>
+          </div>
+          <div class="set-row" data-more="An open watch streak always goes first, because it pays the most for a few minutes of watching. After that your favourites, in the order you add them, then channels where a sub gives you extra points, then the ones where you have the most.">
+            <div class="set-label"><label for="favourite-input">Favourite channels</label><small>Watched for points before the others</small></div>
+            <div class="set-add">
+              <input id="favourite-input" list="favourite-list" placeholder="Channel name">
+              <datalist id="favourite-list"></datalist>
+              <button id="favourite-add">Add</button>
+            </div>
+          </div>
+          <div class="chips" id="favourites"></div>
+          <div class="set-row"><div class="set-label">Order of the drops</div><button data-go="main">Main menu</button></div>
         </div>
 
         <div id="kick-player">
@@ -556,7 +560,7 @@
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
       <h2 id="whats-new-title">What's new</h2>
       <div class="whats-new-body" id="whats-new-body"></div>
-      <div class="row-buttons"><button class="primary" id="whats-new-close">Got it</button></div>
+      <div class="row-buttons"><button class="primary" id="whats-new-close">Got it</button><a class="button" href="https://github.com/BlameTheDNS/StreamDropMiner/releases" target="_blank" rel="noopener">Older releases</a></div>
     </div>
   </div>
   <div class="toasts" id="toasts"></div>

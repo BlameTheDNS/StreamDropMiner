@@ -230,6 +230,7 @@ class WinUIBackend(
                     "twitch_bet": dict(getattr(self.config, "twitch_bet", {}) or {}),
                     "twitch_added_drops": list(getattr(self.config, "twitch_added_drops", []) or []),
                     "twitch_drop_order": list(getattr(self.config, "twitch_drop_order", []) or []),
+                    "twitch_favourites": list(getattr(self.config, "twitch_favourites", []) or []),
                     "twitch_drops_mode": drops_mode({k: getattr(self.config, k, False) for k in TWITCH_SWITCHES}),
                 },
             }
@@ -275,6 +276,9 @@ class WinUIBackend(
                 if isinstance(payload.get(key), list):
                     from core.config import _ids
                     setattr(self.config, key, _ids(payload[key]))
+            if isinstance(payload.get("twitch_favourites"), list):
+                from core.config import _logins
+                self.config.twitch_favourites = _logins(payload["twitch_favourites"])
             if isinstance(payload.get("twitch_bet"), dict):
                 from core.config import _bet
                 self.config.twitch_bet = _bet({**self.config.twitch_bet, **payload["twitch_bet"]})
@@ -309,7 +313,7 @@ class WinUIBackend(
             if "twitch_points" in payload or "twitch_drops" in payload:
                 threading.Thread(target=self._twitch_sync_miners, daemon=True).start()
             if {"twitch_drops", "twitch_drops_all", "twitch_drops_followed_only", "twitch_drops_mode", "twitch_added_drops",
-                "twitch_drop_order", "auto_add_games"} & set(payload):
+                "twitch_drop_order", "twitch_favourites", "auto_add_games"} & set(payload):
                 for miner in list(getattr(self, "_twitch_miners", {}).values()):
                     miner.drops_changed()
             if "show_in_viewer" in payload:

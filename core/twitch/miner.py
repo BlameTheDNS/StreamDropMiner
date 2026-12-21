@@ -4,7 +4,8 @@
   claimed, and about raids and moments, for every followed channel at once.
 - Watch time only counts on two channels at a time per account. Those two get a "minute watched" every
   20 seconds after a real playlist and segment request (Twitch ignores watch time without them since 2025).
-  Channels whose watch streak is still open this stream come first, then the ones with the most points.
+  Channels whose watch streak is still open this stream come first, then favourites, channels where a sub
+  gives a points bonus, and the ones with the most points.
 - With chat on, the account sits in the chat of every live followed channel without typing.
 """
 from __future__ import annotations
@@ -25,6 +26,8 @@ WATCH_SECONDS = 20  # one round: each watched channel gets a minute-watched once
 SLOTS = 2  # Twitch counts watch time on two channels per account at a time
 STREAK_SECONDS = 7 * 60  # a watch streak is in after a few minutes of a stream
 TOPICS_PER_SOCKET = 50
+SUBSCRIBE_RETRIES = 5  # Twitch refused a topic: ask again this many times
+POINTS_CHECK_SECONDS = 5 * 60  # ask the watched channels' balance and bonus chest too, next to the live messages
 HERMES_URL = f"wss://hermes.twitch.tv/v1?clientId={tw.CLIENT_ID_WEB}"
 MIN_BET = 10  # Twitch's smallest prediction
 DROPS_SYNC_SECONDS = 15 * 60
@@ -32,6 +35,14 @@ DROP_GAMES_SECONDS = 30 * 60  # how long the list of games with drops streams li
 CLAIM_RETRY_SECONDS = 2 * 60  # a fully watched drop that isn't claimed yet: check the inventory this often
 DROP_TARGET_SECONDS = 2 * 60  # look again for the best drop channel this often
 DROP_STUCK_SECONDS = 15 * 60  # watching for a drop this long without progress: try another channel
+
+
+class Reconnect(Exception):
+    """Twitch asks to move the live connection to another address."""
+
+    def __init__(self, url):
+        super().__init__("reconnect")
+        self.url = url
 
 
 def _now_iso():
@@ -52,8 +63,11 @@ def open_drops(campaign, now=None):
 
 
 def drops_mode(settings):
-    """off, followed (only channels you follow), auto (also the top stream for added campaigns and games on
-    your auto-add list) or all (also the top stream for every campaign)."""
+    """What matters most, as set under Settings > Drops:
+    off       no drops
+    followed  Points: only added campaigns take a watch slot; others run when that costs no points
+    auto      Both: added campaigns and your games on any channel, others on channels you follow
+    all       Drops: every campaign, on any channel"""
     if not settings.get("twitch_drops", True):
         return "off"
     if settings.get("twitch_drops_all", False):
@@ -174,6 +188,7 @@ class Channel:
         self.id, self.login, self.name = cid, login, name
         self.balance = None
         self.points_enabled = True
+        self.bonus = 0.0  # extra points per minute from a sub (0.2 = 20%)
         self.online = False
         self.broadcast_id = ""
         self.game = self.game_id = ""
@@ -199,11 +214,13 @@ class TwitchMiner:
     """Runs in its own threads until stop(). Everything it finds goes out through the callbacks."""
 
     def __init__(self, store, settings, on_log, on_points, on_subs, on_status=None, on_drops=None, on_claimed=None,
-                 on_watch=None, on_manual=None):
+                 on_watch=None, on_manual=None, memory=None):
         """store: load() -> {access_token, refresh_token, device_id, user_id, login}, save(dict).
         settings: () -> dict of the twitch_* switches. on_log(message, channel). on_points(login, channel,
         balance, reason, event). on_subs(subs, first_sync). on_status()."""
         self.store, self.settings = store, settings
+        self.memory = memory  # load()/save(dict): which streaks are done, so a restart doesn't start over
+        self._remembered, self._remembered_at = {}, 0.0
         self.on_log, self.on_points, self.on_subs = on_log, on_points, on_subs
         self.on_status = on_status or (lambda: None)
         self.on_drops = on_drops or (lambda snapshot: None)  # campaigns and progress, for the pages
@@ -232,6 +249,8 @@ class TwitchMiner:
         self.watching = []
         self.client = None
         self._topics_version = 0
+        self._live = None  # the live connection for your points: True, False (said so in the log) or None
+        self._points_checked_at = time.monotonic()
         self._sockets = []
         self._raids = set()
         self._predictions = {}  # event id -> {"event", "timer", "placed", "channel"}
@@ -370,10 +389,15 @@ class TwitchMiner:
                 ctx = contexts.get(c.login) or {}
                 c.balance = ctx.get("balance")
                 c.points_enabled = ctx.get("points_enabled", True)
+                c.bonus = ctx.get("bonus") or 0.0
                 if c.balance is not None:
                     self.on_points(self.login, c.login, c.balance, "Watch", None)
                 if ctx.get("claim_id"):
                     self._claim_bonus(c, ctx["claim_id"])
+        if first:
+            self._recall_streaks()
+        else:
+            self._refresh_bonuses({c.id for c in added})
         live = self._call(self.client.live_streams, list(self.channels))
         with self._lock:
             for cid, c in self.channels.items():
@@ -388,6 +412,49 @@ class TwitchMiner:
             self._log(f"[{self.login}] Now following {', '.join(c.name for c in added)}.")
         if changed and not first:
             self._topics_version += 1  # the sockets subscribe again with the new list
+
+    def _refresh_bonuses(self, known):
+        """A sub that started or ended, and a bonus chest the live connection missed (once an hour)."""
+        with self._lock:
+            live = [c for c in self.channels.values() if c.online and c.id not in known]
+        try:
+            contexts = self._call(self.client.points_contexts, [c.login for c in live]) if live else {}
+        except tw.SignInNeeded:
+            raise
+        except Exception:
+            return
+        for c in live:
+            ctx = contexts.get(c.login)
+            if ctx:
+                c.bonus = ctx.get("bonus") or 0.0
+                if ctx.get("claim_id"):
+                    self._claim_bonus(c, ctx["claim_id"])
+
+    # ---- streaks across restarts ---------------------------------------------------------
+
+    def _recall_streaks(self):
+        """What was watched of each stream before the restart. A new stream starts at zero by itself."""
+        saved = self.memory.load() if self.memory else {}
+        with self._lock:
+            for cid, entry in (saved or {}).items():
+                c = self.channels.get(cid)
+                if c and not c.broadcast_id and isinstance(entry, dict) and entry.get("stream"):
+                    c.broadcast_id = str(entry["stream"])
+                    c.watched, c.streak_done = int(entry.get("watched") or 0), bool(entry.get("done"))
+
+    def _remember_streaks(self, now=False):
+        if not self.memory or (not now and time.monotonic() - self._remembered_at < 60):
+            return
+        with self._lock:
+            state = {c.id: {"stream": c.broadcast_id, "watched": min(c.watched, STREAK_SECONDS), "done": c.streak_done}
+                     for c in self.channels.values() if c.broadcast_id and (c.watched or c.streak_done)}
+        self._remembered_at = time.monotonic()
+        if state != self._remembered:
+            self._remembered = state
+            try:
+                self.memory.save(state)
+            except OSError:
+                pass
 
     def _housekeeping(self):
         next_follows = time.monotonic() + 60 * 60
@@ -537,59 +604,141 @@ class TwitchMiner:
             while self._alive(gen) and self._topics_version == version:
                 self._sleep(5)
 
+    def _live_state(self, topics, ok, why=""):
+        """Say once in the log that the live connection for this account's points broke or works again."""
+        if not any(t.startswith("community-points-user") for t in topics) or self._live is ok:
+            return
+        before, self._live = self._live, ok
+        if ok:
+            self._log(f"[{self.login}] Live connection to Twitch is up{' again' if before is False else ''}: "
+                      "points, bonus chests, streaks and predictions come in.")
+        else:
+            self._log(f"[{self.login}] No live connection to Twitch ({why}); trying again. Points and bonus chests "
+                      "are checked every 5 minutes meanwhile.")
+
     def _socket_loop(self, topics, version, gen):
         delay = 5
         url = HERMES_URL
         while self._alive(gen) and self._topics_version == version:
             ws = WebSocket(url, origin="https://www.twitch.tv", user_agent=tw.UA_WEB)
-            subscriptions = {}
+            why = "the connection closed"
+            planned = False
             try:
                 ws.connect()
                 self._sockets.append(ws)
                 welcome = json.loads(ws.recv(15) or "{}")
                 keepalive = int((welcome.get("welcome") or {}).get("keepaliveSec") or 10)
-                stamp = lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-                ws.send(json.dumps({"id": _rid(), "type": "authenticate",
-                                    "authenticate": {"token": self.client.token}, "timestamp": stamp()}))
-                for topic in topics:
-                    sid = _rid()
-                    subscriptions[sid] = topic
-                    ws.send(json.dumps({"id": _rid(), "type": "subscribe", "timestamp": stamp(),
-                                        "subscribe": {"id": sid, "type": "pubsub", "pubsub": {"topic": topic}}}))
-                delay, url = 5, HERMES_URL
-                while self._alive(gen) and self._topics_version == version:
-                    raw = ws.recv(keepalive + 20)
-                    if raw is None:
-                        raise Closed("no keepalive")
-                    message = json.loads(raw)
-                    kind = message.get("type")
-                    if kind == "notification":
-                        note = message.get("notification") or {}
-                        topic = subscriptions.get((note.get("subscription") or {}).get("id"))
-                        body = note.get("pubsub")
-                        if topic and body:
-                            self._handle(topic, json.loads(body) if isinstance(body, str) else body)
-                    elif kind == "reconnect":
-                        url = (message.get("reconnect") or {}).get("url") or HERMES_URL
-                        raise Closed("reconnect")
-                    elif kind == "authenticateResponse":
-                        result = message.get("authenticateResponse") or {}
-                        if result.get("result") != "ok":
-                            self._refresh()
-                            raise Closed("authenticate failed")
+                url = HERMES_URL
+                self._listen(ws, topics, version, gen, keepalive)
             except tw.SignInNeeded as exc:
                 self._set_state("sign_in", str(exc))
                 self._log(f"[{self.login}] {exc}")
                 return
-            except Exception:
-                pass
+            except Reconnect as exc:
+                planned, url = True, exc.url or HERMES_URL
+            except Exception as exc:
+                why = str(exc) or type(exc).__name__
             finally:
                 ws.close()
                 if ws in self._sockets:
                     self._sockets.remove(ws)
-            if url == HERMES_URL and self._sleep(delay):
+            if planned and url != HERMES_URL:
+                continue
+            if not self._alive(gen) or self._topics_version != version:
                 return
-            delay = min(delay * 2, 120)
+            self._live_state(topics, False, why)
+            if self._sleep(delay):
+                return
+            delay = 5 if self._live else min(delay * 2, 120)
+
+    def _listen(self, ws, topics, version, gen, keepalive):
+        """Sign in, then subscribe, then pass on what comes in.
+
+        Twitch handles what we send side by side: a topic asked for before the sign-in is done gets
+        "unauthorized", so nothing is asked before that. A refused topic is asked again a few times."""
+        subscriptions = {}  # subscription id -> topic
+        tries = {}  # topic -> times asked
+        again = []  # (when, topic)
+        signed_in = False
+        opened = time.monotonic()
+
+        def send(kind, **body):
+            ws.send(json.dumps({"id": _rid(), "type": kind, kind: body,
+                                "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")}))
+
+        def subscribe(topic):
+            sid = _rid()
+            subscriptions[sid] = topic
+            tries[topic] = tries.get(topic, 0) + 1
+            send("subscribe", id=sid, type="pubsub", pubsub={"topic": topic})
+
+        send("authenticate", token=self.client.token)
+        while self._alive(gen) and self._topics_version == version:
+            raw = ws.recv(keepalive + 20)
+            if raw is None:
+                raise Closed("no keepalive")
+            message = json.loads(raw)
+            kind = message.get("type")
+            if kind == "notification":
+                note = message.get("notification") or {}
+                topic = subscriptions.get((note.get("subscription") or {}).get("id"))
+                body = note.get("pubsub")
+                if topic and body:
+                    self._handle(topic, json.loads(body) if isinstance(body, str) else body)
+            elif kind == "reconnect":
+                raise Reconnect((message.get("reconnect") or {}).get("url"))
+            elif kind == "authenticateResponse":
+                result = message.get("authenticateResponse") or {}
+                if result.get("result") != "ok":
+                    self._refresh()
+                    raise Closed("Twitch refused the sign-in")
+                if not signed_in:
+                    signed_in = True
+                    for topic in topics:
+                        subscribe(topic)
+            elif kind == "subscribeResponse":
+                result = message.get("subscribeResponse") or {}
+                topic = subscriptions.get((result.get("subscription") or {}).get("id"))
+                if topic and result.get("result") == "ok":
+                    if topic.startswith("community-points-user"):
+                        self._live_state(topics, True)
+                elif topic:
+                    if tries[topic] <= SUBSCRIBE_RETRIES:
+                        again.append((time.monotonic() + 5 * tries[topic], topic))
+                    elif topic.startswith("community-points-user"):
+                        raise Closed(f"Twitch refused your points: {result.get('error') or result.get('errorCode') or 'no reason'}")
+            if not signed_in and time.monotonic() - opened > 30:
+                raise Closed("no answer to the sign-in")
+            now = time.monotonic()
+            for entry in [e for e in again if e[0] <= now]:
+                again.remove(entry)
+                subscribe(entry[1])
+
+    def _check_points(self):
+        """The watched channels' balance and bonus chest, asked directly: works without the live connection."""
+        now = time.monotonic()
+        if now - self._points_checked_at < POINTS_CHECK_SECONDS or not self.settings().get("twitch_points", True):
+            return
+        self._points_checked_at = now
+        watched = [c for c in self.watching if c.id in self.channels]
+        try:
+            contexts = self._call(self.client.points_contexts, [c.login for c in watched]) if watched else {}
+        except tw.SignInNeeded:
+            raise
+        except Exception:
+            return
+        for c in watched:
+            ctx = contexts.get(c.login) or {}
+            balance = ctx.get("balance")
+            c.bonus = ctx.get("bonus") or 0.0
+            if balance is not None and balance != c.balance:
+                gain = balance - (c.balance or 0)
+                c.balance = balance
+                if gain > 0:
+                    self._log(f"🚀 +{gain} → {c.name} ({short(balance)}) - found by checking.", c)
+                self.on_points(self.login, c.login, balance, "Watch", None)
+            if ctx.get("claim_id"):
+                self._claim_bonus(c, ctx["claim_id"])
 
     def _handle(self, topic, message):
         name, _, ids = topic.partition(".")
@@ -634,6 +783,7 @@ class TwitchMiner:
             event = None
             if reason == "WATCH_STREAK":
                 c.streak_done = True
+                self._remember_streaks(now=True)
                 event = ("streak", f"+{gain} - Watch Streak")
             self._log(f"🚀 +{gain} → {c.name} ({short(balance)}) - Reason: {reason}.", c)
             self.on_points(self.login, c.login, balance, reason.replace("_", " ").title(), event)
@@ -940,10 +1090,11 @@ class TwitchMiner:
     def _choose_drop_target(self):
         """The channel to watch for drops, per campaign in priority order:
         1. a followed channel streaming the game with drops on (the current one, else the most viewers);
-           when Twitch's list of drop streams can't be checked, any followed channel streaming the game
+           when Twitch's list of drop streams can't be checked, any followed channel streaming the game.
+           With points first, one you didn't add only on a channel that would be watched for points anyway
         2. if the campaign may run anywhere: the biggest stream with drops on
-        3. nothing found and the mode isn't "followed only": the rest in order, on the biggest stream
-           (checked again every few minutes, so a campaign higher up takes over when it can run)
+        3. nothing found, not points first, and a watch slot has nothing else to do: the rest in order, on
+           the biggest stream (checked again every few minutes, so a campaign higher up takes over)
         """
         settings = self.settings()
         if not settings.get("twitch_drops", True) or settings.get("twitch_drops_paused", False):
@@ -958,6 +1109,10 @@ class TwitchMiner:
             self._set_drop_target(None)
             return
         now = time.monotonic()
+        mode = drops_mode(settings)
+        earning = self._points_order()[:SLOTS]  # what the slots would do without drops
+        spare = len(earning) < SLOTS
+        costs_nothing = {c.id for c in earning}
         try:
             games = self._call(self.client.stream_games, [c.id for c in followed_live], True) if followed_live else {}
         except tw.SignInNeeded:
@@ -985,7 +1140,8 @@ class TwitchMiner:
         for campaign, anywhere in wanted:
             allowed = {a["id"] for a in campaign["allowed"]} if campaign["allowed"] is not None else None
             on_game = [c for c in followed_live if c.game_id == campaign["game_id"]
-                       and (allowed is None or c.id in allowed) and self._skip_until.get(c.id, 0) <= now]
+                       and (allowed is None or c.id in allowed) and self._skip_until.get(c.id, 0) <= now
+                       and (mode != "followed" or anywhere or spare or c.id in costs_nothing)]
             order = lambda c: (c.id != current, -viewers.get(c.id, 0), -(c.balance or 0))
             if on_game:
                 listed = drop_streams(campaign["game"]) if allowed is None else None
@@ -1000,7 +1156,7 @@ class TwitchMiner:
                 if found:
                     self._set_drop_target(found[0], campaign, found[1])
                     return
-        if drops_mode(settings) == "auto":
+        if mode == "auto" and spare:
             for campaign, anywhere in wanted:
                 if anywhere:
                     continue
@@ -1139,24 +1295,30 @@ class TwitchMiner:
 
     # ---- watching ------------------------------------------------------------------------
 
-    def _pick(self):
-        """What to watch: the drop channel first, then channels added with Add link, then an open watch
-        streak, then the most points."""
-        streaks = self.settings().get("twitch_watch_streaks", True)
-        target = self.drop_target[0] if self.drop_target else None
-        manual = [c for c in self._manual.values() if c.online and not (target and c.id == target.id)]
-        taken = {c.id for c in manual} | ({target.id} if target else set())
+    def _points_order(self, skip=None):
+        """Channels to watch without looking at drops: the ones added with Add link, then (when points are on)
+        an open watch streak, your favourites in their order, a sub's points bonus, and the most points."""
+        settings = self.settings()
+        manual = [c for c in self._manual.values() if c.online and c.id != skip]
+        if not settings.get("twitch_points", True):
+            return manual
+        streaks = settings.get("twitch_watch_streaks", True)
+        favourites = {login: i for i, login in enumerate(settings.get("twitch_favourites") or [])}
+        taken = {c.id for c in manual} | {skip}
         with self._lock:
             live = [c for c in self.channels.values() if c.online and c.points_enabled and c.id not in taken]
 
         def key(c):
             open_streak = streaks and not c.streak_done and c.watched < STREAK_SECONDS
-            return (0 if open_streak else 1, -(c.balance or 0), c.login)
+            return (0 if open_streak else 1, favourites.get(c.login.lower(), len(favourites)), -c.bonus,
+                    -(c.balance or 0), c.login)
 
-        picked = sorted(live, key=key)
-        if not self.settings().get("twitch_points", True):
-            picked = []
-        picked = manual + picked
+        return manual + sorted(live, key=key)
+
+    def _pick(self):
+        """What to watch: the drop channel first, then the points order."""
+        target = self.drop_target[0] if self.drop_target else None
+        picked = self._points_order(skip=target.id if target else None)
         if target and target.online:
             picked.insert(0, target)
         return picked[:SLOTS]
@@ -1188,6 +1350,11 @@ class TwitchMiner:
                         return
                 except Exception:
                     c.playlist = ""  # a new token and playlist next round
+            self._remember_streaks()
+            try:
+                self._check_points()
+            except tw.SignInNeeded:
+                pass  # the next watch round signs in again, or says it can't
             self._check_drop_stuck()
             self._sleep(WATCH_SECONDS - (time.monotonic() - started))
 

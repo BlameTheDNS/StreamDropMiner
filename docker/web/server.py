@@ -175,7 +175,7 @@ class EventHub:
 NOTES_DIR = os.path.join(APP_DIR, "docs", "release-notes")
 
 
-def release_notes(limit=8):
+def release_notes(limit=7):
     """The newest release notes, newest first: [{"version": "2.6.0", "text": markdown}]."""
     notes = []
     try:
@@ -193,7 +193,7 @@ def release_notes(limit=8):
         with open(os.path.join(NOTES_DIR, name), encoding="utf-8") as file:
             notes.append((key, {"version": version, "text": file.read()}))
     notes.sort(key=lambda entry: entry[0], reverse=True)
-    return test_build_notes() + [note for _, note in notes[:limit]]
+    return (test_build_notes() + [note for _, note in notes])[:limit]
 
 
 def test_build_notes(running=None):

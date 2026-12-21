@@ -64,6 +64,8 @@ public sealed class AppState : INotifyPropertyChanged
     /// <summary>"account|channel|reward id" for every "tell me when I have enough points" alert.</summary>
     public HashSet<string> RewardAlerts { get; set; } = [];
     public List<string> TwitchDropOrder { get; private set; } = [];
+    /// <summary>Channels watched for points before the others, in this order.</summary>
+    public List<string> TwitchFavourites { get; private set; } = [];
     private List<JsonElement> _twitchManual = [];
     private readonly HashSet<string> _twitchSearching = [];
     public bool NotifyKick { get; private set; } = true;
@@ -446,6 +448,7 @@ public sealed class AppState : INotifyPropertyChanged
             TwitchDropsMode = string.IsNullOrEmpty(mode) ? "auto" : mode;
             TwitchAddedDrops = ReadStrings(settings, "twitch_added_drops");
             TwitchDropOrder = ReadStrings(settings, "twitch_drop_order");
+            TwitchFavourites = ReadStrings(settings, "twitch_favourites");
             RewardAlerts = settings.TryGetProperty("twitch_reward_alerts", out var alerts) && alerts.ValueKind == JsonValueKind.Array
                 ? alerts.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.Object)
                     .Select(a => $"{ReadString(a, "account")}|{ReadString(a, "channel")}|{ReadString(a, "reward_id")}").ToHashSet()

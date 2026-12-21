@@ -246,7 +246,7 @@
                                 <ComboBox x:Name="StrategyBox" HorizontalAlignment="Stretch" Header="Strategy" SelectionChanged="Strategy_Changed" />
                                 <NumberBox x:Name="PercentageBox" Grid.Column="1" Header="Bet this % of your points" Minimum="1" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="BetNumber_Changed" />
                                 <NumberBox x:Name="MaxPointsBox" Grid.Column="2" Header="Never more than (points)" Minimum="10" SpinButtonPlacementMode="Compact" ValueChanged="BetNumber_Changed" />
-                                <NumberBox x:Name="GapBox" Grid.Row="1" Header="Smart: switch side when the gap is over %" Minimum="0" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="BetNumber_Changed" />
+                                <NumberBox x:Name="GapBox" Grid.Row="1" Header="Smart: it's close when the gap is under %" Minimum="0" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="BetNumber_Changed" />
                                 <NumberBox x:Name="DelayBox" Grid.Row="1" Grid.Column="1" Header="Bet this many seconds before it closes" Minimum="1" Maximum="300" SpinButtonPlacementMode="Compact" ValueChanged="BetNumber_Changed" />
                                 <ToggleSwitch x:Name="StealthSwitch" Grid.Row="1" Grid.Column="2" Header="Stealth (never the top bet)" Toggled="BetSetting_Changed" />
                             </Grid>

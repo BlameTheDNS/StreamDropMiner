@@ -104,6 +104,7 @@ public sealed partial class SettingsPage : Page
         if (tab == "drops" && _knownGames.Count == 0)
         {
             _ = LoadGameNamesAsync();
+            _ = LoadChannelNamesAsync();
         }
         if (tab == "app")
         {
@@ -114,7 +115,7 @@ public sealed partial class SettingsPage : Page
     private void ShowStep(string step)
     {
         _step = step;
-        foreach (var (key, panel) in new[] { ("games", GamesPanel), ("queue", QueuePanel), ("cases", CasesPanel), ("twitch", TwitchDropsPanel) })
+        foreach (var (key, panel) in new[] { ("games", GamesPanel), ("queue", QueuePanel), ("cases", CasesPanel) })
         {
             panel.Visibility = key == step ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -129,24 +130,128 @@ public sealed partial class SettingsPage : Page
         var games = State.AutoAddGames;
         var queued = State.Drops.Count(d => !d.IsRewardCase && !d.Id.StartsWith("farm:", StringComparison.Ordinal));
         var cases = State.AutoClaimRewards && State.FarmRewardCases;
-        var mode = State.TwitchDropsMode;
-        var points = TwitchPointsSwitch.IsOn;
         DrawSteps(KickFlow,
             ("games", "Your games", games.Count == 0 ? "None chosen"
                 : string.Join(", ", games.Take(2)) + (games.Count > 2 ? $" and {games.Count - 2} more" : "") + " join the queue", games.Count == 0),
             ("queue", "Your queue", queued == 0 ? "Empty" : $"{queued} drop{(queued == 1 ? "" : "s")}, in your order", queued == 0),
             ("cases", "Reward cases", cases ? "When no drop needs watching" : State.AutoClaimRewards ? "Claimed, not watched for" : "Off", !cases));
-        DrawSteps(TwitchFlow,
-            ("twitch", "One you follow", mode == "off" ? "Off" : "Always first", mode == "off"),
-            ("twitch", "Top stream", mode switch
-            {
-                "off" => "Off",
-                "followed" => "Only for campaigns you add",
-                "all" => "When none of yours is live",
-                _ => "Your games, or nothing else to do",
-            }, mode is "off" or "followed"),
-            ("points", "Channel points", points ? "With the watch time left over" : "Off", !points));
+        DrawGoal();
     }
+
+    /// <summary>Twitch: what matters most, and what the two watch slots then do (same as the Docker page).</summary>
+    private void DrawGoal()
+    {
+        var goals = new[] { ("followed", "Points", "Your channels first"), ("auto", "Both", "A bit of each"), ("all", "Drops", "As many as possible"), ("off", "No drops", "Points only") };
+        GoalFlow.Children.Clear();
+        GoalFlow.ColumnDefinitions.Clear();
+        foreach (var (key, title, text) in goals)
+        {
+            var button = StepButton(title, text, key == State.TwitchDropsMode ? "StepChosen" : "Step");
+            button.Click += async (_, _) => await SaveTwitchAsync("twitch_drops_mode", key);
+            Grid.SetColumn(button, GoalFlow.ColumnDefinitions.Count);
+            GoalFlow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            GoalFlow.Children.Add(button);
+        }
+
+        var favourites = State.TwitchFavourites;
+        var points = TwitchPointsSwitch.IsOn;
+        (string Text, string Note) channels = points
+            ? ("Your channels", favourites.Count > 0 ? "Streaks, then favourites" : "Streaks, then the most points")
+            : ("Not used", "Collecting points is off");
+        var first = State.TwitchDropsMode switch
+        {
+            "off" => channels,
+            "followed" => points ? ("Your channels", "Or a drop you added") : ("A drop you added", "Others only on channels you follow"),
+            "all" => ("Drops", "Every campaign, also on the top stream"),
+            _ => ("Drops", "Ones you added, your games, or on a channel you follow"),
+        };
+        (Slot1Text.Text, Slot1Note.Text) = first;
+        (Slot2Text.Text, Slot2Note.Text) = channels;
+
+        FavouritesPanel.Children.Clear();
+        foreach (var name in favourites)
+        {
+            FavouritesPanel.Children.Add(Chip(name, $"Remove {name}", () => SaveTwitchAsync("twitch_favourites", favourites.Where(f => f != name).ToList())));
+        }
+    }
+
+    private async Task SaveTwitchAsync(string key, object value)
+    {
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { [key] = value });
+        if (result.HasValue) State.ApplyBackendState(result.Value);
+        DrawGoal();
+        if (key == "twitch_drops_mode")
+        {
+            _ = State.LoadTwitchDropsAsync();
+        }
+    }
+
+    private List<string> _knownChannels = [];
+
+    private async Task LoadChannelNamesAsync()
+    {
+        var result = await AppServices.Bridge.SendCommandAsync("points_overview", new { days = 7 });
+        if (result is { } data && data.TryGetProperty("channels", out var channels) && channels.ValueKind == System.Text.Json.JsonValueKind.Array)
+        {
+            _knownChannels = channels.EnumerateArray().Select(c => c.TryGetProperty("channel", out var n) ? n.GetString() ?? "" : "")
+                .Where(n => n.Length > 0).Distinct().Order().ToList();
+        }
+    }
+
+    private void Favourite_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
+        {
+            sender.ItemsSource = _knownChannels.Where(n => n.Contains(sender.Text.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+    }
+
+    private async void Favourite_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) =>
+        await AddFavouriteAsync(args.ChosenSuggestion as string ?? sender.Text);
+
+    private async void FavouriteAdd_Click(object sender, RoutedEventArgs e) => await AddFavouriteAsync(FavouriteBox.Text);
+
+    private async Task AddFavouriteAsync(string name)
+    {
+        // a pasted address works too
+        name = (name ?? "").Trim().TrimEnd('/').Split('/')[^1].TrimStart('@').ToLowerInvariant();
+        if (name.Length > 0 && !State.TwitchFavourites.Contains(name))
+        {
+            await SaveTwitchAsync("twitch_favourites", State.TwitchFavourites.Append(name).ToList());
+        }
+        FavouriteBox.Text = "";
+    }
+
+    private static Button Chip(string text, string tip, Func<Task> remove)
+    {
+        var chip = new Button
+        {
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children = { new TextBlock { Text = text }, new FontIcon { Glyph = "\uE711", FontSize = 10 } },
+            },
+            Padding = new Thickness(12, 4, 10, 4),
+            CornerRadius = new CornerRadius(14),
+        };
+        ToolTipService.SetToolTip(chip, tip);
+        chip.Click += async (_, _) => await remove();
+        return chip;
+    }
+
+    private Button StepButton(string title, string text, string style) => new()
+    {
+        Style = (Style)Resources[style],
+        Content = new StackPanel
+        {
+            Children =
+            {
+                new TextBlock { Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+                new TextBlock { Text = text, FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.WrapWholeWords },
+            },
+        },
+    };
 
     private void DrawSteps(Grid flow, params (string Key, string Title, string Text, bool Off)[] steps)
     {
@@ -163,29 +268,8 @@ public sealed partial class SettingsPage : Page
             }
             flow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var (key, title, text, off) = steps[i];
-            var button = new Button
-            {
-                Style = (Style)Resources[key == _step ? "StepChosen" : off ? "StepOff" : "Step"],
-                Content = new StackPanel
-                {
-                    Children =
-                    {
-                        new TextBlock { Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
-                        new TextBlock { Text = text, FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.WrapWholeWords },
-                    },
-                },
-            };
-            button.Click += (_, _) =>
-            {
-                if (key == "points")
-                {
-                    ShowTab("points");
-                }
-                else
-                {
-                    ShowStep(key);
-                }
-            };
+            var button = StepButton(title, text, key == _step ? "StepChosen" : off ? "StepOff" : "Step");
+            button.Click += (_, _) => ShowStep(key);
             Grid.SetColumn(button, i * 2);
             flow.Children.Add(button);
         }
@@ -337,44 +421,6 @@ public sealed partial class SettingsPage : Page
         await AppServices.Bridge.SendCommandAsync("update_settings", new { auto_backup = every });
     }
 
-    // ---- Twitch drops: which channels count -----------------------------------------------------
-
-    private bool _fillingMode;
-
-    private void ShowDropsMode()
-    {
-        _fillingMode = true;
-        TwitchDropsModeBox.SelectedItem = TwitchDropsModeBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == State.TwitchDropsMode)
-            ?? TwitchDropsModeBox.Items[2];
-        _fillingMode = false;
-        ShowDropsModeNote();
-    }
-
-    private void ShowDropsModeNote()
-    {
-        TwitchDropsModeRow.Hint = ((TwitchDropsModeBox.SelectedItem as ComboBoxItem)?.Tag as string) switch
-        {
-            "off" => "No Twitch drops are farmed",
-            "followed" => "Campaigns you add may still use the top stream",
-            "auto" => "Top stream for campaigns you add and your games, then for the next campaign in your order",
-            "all" => "Top stream for every campaign when none of yours is live",
-            _ => "",
-        };
-    }
-
-    private async void TwitchDropsMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        ShowDropsModeNote();
-        if (_fillingMode || TwitchDropsModeBox.SelectedItem is not ComboBoxItem { Tag: string mode })
-        {
-            return;
-        }
-        var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { ["twitch_drops_mode"] = mode });
-        if (result.HasValue) State.ApplyBackendState(result.Value);
-        DrawFlow();
-        _ = State.LoadTwitchDropsAsync();
-    }
-
     // ---- notifications: per site and combining --------------------------------------------------
 
     private bool _fillingNotify;
@@ -483,20 +529,7 @@ public sealed partial class SettingsPage : Page
         AutoGamesPanel.Children.Clear();
         foreach (var game in State.AutoAddGames)
         {
-            var remove = new Button
-            {
-                Content = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 8,
-                    Children = { new TextBlock { Text = game }, new FontIcon { Glyph = "\uE711", FontSize = 10 } },
-                },
-                Padding = new Thickness(12, 4, 10, 4),
-                CornerRadius = new CornerRadius(14),
-            };
-            ToolTipService.SetToolTip(remove, $"Stop adding {game} drops");
-            remove.Click += async (_, _) => await SaveAutoGamesAsync(State.AutoAddGames.Where(g => g != game).ToList());
-            AutoGamesPanel.Children.Add(remove);
+            AutoGamesPanel.Children.Add(Chip(game, $"Stop adding {game} drops", () => SaveAutoGamesAsync(State.AutoAddGames.Where(g => g != game).ToList())));
         }
         DrawFlow();
 
@@ -668,7 +701,6 @@ public sealed partial class SettingsPage : Page
         VersionRow.Hint = UpdateService.CurrentVersion.ToString(3);
         ApplyTheme(State.ThemeMode);
         _loading = false;
-        ShowDropsMode();
         await LoadTwitchSwitchesAsync();
         DrawFlow();
     }

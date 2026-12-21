@@ -1,6 +1,7 @@
 """Settings, accounts and the drop queue, kept in config.json."""
 import json
 import os
+import re
 import uuid
 
 from utils.helpers import CONFIG_FILE
@@ -36,6 +37,16 @@ def _ids(value):
         if item not in (None, "") and str(item) not in out:
             out.append(str(item))
     return out[:200]
+
+
+def _logins(value):
+    """Twitch channel names in lower case, each once, in order."""
+    out = []
+    for name in value if isinstance(value, list) else []:
+        name = str(name or "").strip().lstrip("@").lower()
+        if re.fullmatch(r"\w{1,25}", name, re.ASCII) and name not in out:
+            out.append(name)
+    return out[:50]
 
 
 def _quality(value):
@@ -122,6 +133,7 @@ SETTINGS = {
     "twitch_added_drops": ([], _ids),  # campaigns added on Browse drops: farmed first, on any channel
     "twitch_drop_order": ([], _ids),  # your priority order of Twitch campaigns (the arrows on the Main menu)
     "twitch_drops_followed_only": (False, _flag),
+    "twitch_favourites": ([], _logins),  # channels watched for points before the others
     "twitch_drops_paused": (False, _flag),
     "twitch_reward_alerts": ([], _as_is),  # [{account, channel, reward_id, title, cost, notified}]: tell me at this many points
     "twitch_manual": ([], _as_is),  # Add link: [{id, channel, account, minutes, watched}] Twitch channels to watch  # Stop queue on the Main menu stops Twitch drops too (points go on)  # drops only on channels you follow (added ones excepted)

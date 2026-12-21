@@ -45,6 +45,14 @@ class TokenStore:
             pass
 
 
+class StreakStore(TokenStore):
+    """What an account watched of each stream, so a restart doesn't do the streaks again."""
+
+    def __init__(self, login):
+        super().__init__(login)
+        self.path = os.path.join(DATA_DIR, "twitch", "streaks", f"{login.lower()}.json")
+
+
 class TwitchMixin:
     """Part of WinUIBackend: Twitch accounts and their channel points."""
 
@@ -250,6 +258,7 @@ class TwitchMixin:
             self.config.twitch_accounts = [a for a in self._twitch_accounts() if a.get("login") != login]
             self.config.save()
         TokenStore(login).delete()
+        StreakStore(login).delete()
         self._log(f"Removed Twitch account {login} (its points history stays)", "Accounts", login, platform="twitch")
         return {"ok": True, **self.state()}
 
@@ -265,6 +274,7 @@ class TwitchMixin:
         settings["twitch_drops_followed_only"] = bool(getattr(self.config, "twitch_drops_followed_only", False))
         settings["twitch_drops_paused"] = bool(getattr(self.config, "twitch_drops_paused", False))
         settings["twitch_manual"] = [dict(e) for e in self._twitch_manual()]
+        settings["twitch_favourites"] = list(getattr(self.config, "twitch_favourites", []) or [])
         settings["auto_add_games"] = list(getattr(self.config, "auto_add_games", []) or [])
         settings["twitch_bet"] = dict(getattr(self.config, "twitch_bet", {}) or {})
         return settings
@@ -286,7 +296,7 @@ class TwitchMixin:
             if not store.load().get("access_token"):
                 continue
             miner = TwitchMiner(
-                store, self._twitch_settings,
+                store, self._twitch_settings, memory=StreakStore(login),
                 on_log=lambda message, channel, login=login: self._log(message, "Twitch points", channel, platform="twitch"),
                 on_points=self._twitch_points,
                 on_subs=lambda subs, first: self.add_subscriptions(subs, notify_new=not first),

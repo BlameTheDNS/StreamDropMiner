@@ -107,7 +107,7 @@ public sealed class LineChart : Grid
         }
         foreach (var (x, align) in new[] { (minX, 0.0), (maxX, 1.0) })
         {
-            var day = DateTimeOffset.FromUnixTimeMilliseconds(x).ToLocalTime().ToString("d MMM", CultureInfo.CurrentCulture);
+            var day = DateTimeOffset.FromUnixTimeMilliseconds(x).ToLocalTime().ToString(maxX - minX <= 4 * 86_400_000d ? "d MMM HH:mm" : "d MMM", CultureInfo.CurrentCulture);
             var text = new TextBlock { Text = day, FontSize = 11, Foreground = label };
             text.Measure(new Size(200, 40));
             Canvas.SetLeft(text, X(x) - text.DesiredSize.Width * align);
