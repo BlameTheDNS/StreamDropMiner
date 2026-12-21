@@ -2032,8 +2032,8 @@ async function showWhatsNew(force = false) {
     markdownBlock(note.text))));
   $("whats-new").classList.remove("hidden");
   localStorage.setItem("kdm-whats-new", current);
-  // shown by itself after an update: closes after 20 seconds unless you start reading it
-  if (!force) whatsNewCountdown(20);
+  // shown by itself after an update: closes after 60 seconds unless you start reading it
+  if (!force) whatsNewCountdown(60);
 }
 function whatsNewCountdown(seconds) {
   clearInterval(whatsNewCountdown.timer);

@@ -119,11 +119,11 @@ public static class WhatsNew
         };
         dialog.Resources["ContentDialogMaxWidth"] = 760.0;
 
-        // Shown by itself after an update: closes after 20 seconds unless you start reading (as on the Docker page)
+        // Shown by itself after an update: closes after 60 seconds unless you start reading (as on the Docker page)
         DispatcherTimer? timer = null;
         if (!force)
         {
-            var left = 20;
+            var left = 60;
             dialog.CloseButtonText = $"Got it ({left})";
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             timer.Tick += (_, _) =>
