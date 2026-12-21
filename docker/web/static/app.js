@@ -825,11 +825,13 @@ function renderTwitchCampaigns() {
   for (const key of ["now", "next"]) placed[key].sort(byOrder);
   for (const key of ["free", "link", "claimed", "other"]) placed[key].sort(byEnd);
   const rows = (key) => placed[key].map(([c, account]) => twitchDropRow(c, account));
+  // watched to the end, but Twitch only hands it out once the account is linked
+  const waiting = placed.link.filter(([c]) => c.drops.some((d) => isOpen(d) && d.current >= d.required)).length;
   const groups = [
     ["tw-now", "Farming now", rows("now"), false],
     ["tw-next", "Up next", rows("next"), false],
     ["tw-free", "Available", rows("free"), false, "only farmed when you add them"],
-    ["tw-link", "Link your account first", rows("link"), false],
+    ["tw-link", "Link your account first", rows("link"), true, waiting ? `${waiting} fully watched, link to claim` : ""],
     ["tw-upcoming", "Upcoming", rows("upcoming"), true],
     ["tw-done", "Claimed", rows("claimed"), true],
     ["tw-other", "Other", rows("other"), true, "nothing to watch, or Twitch shares no details"],
@@ -1073,12 +1075,69 @@ function renderDropRows() {
   }));
 }
 
-$("accounts-check").onclick = async () => {
-  $("accounts-check").disabled = true;
-  const result = await command("check_accounts");
-  $("accounts-check").disabled = false;
-  if (result.ok) toast("Logins checked", (state.accounts || []).map((a) => `${a.name}: ${a.login_status === "ok" ? "works" : a.login_status === "expired" ? "sign in again" : "unknown"}`).join(", ") || "No accounts.");
-};
+// ---- Check logins: a pop-up with one line per account; its tests show on click, or by themselves on a problem.
+
+let loginCheck = { id: "", accounts: [], done: true };
+const checkOpen = new Map();  // account id -> opened or closed by the user
+const CHECK_ICONS = { ok: ["\u2713", "Works"], bad: ["!", "Problem"], wait: ["\u00b7", "Waiting"], skip: ["\u2013", "Not tested"] };
+
+function checkIcon(kind) {
+  if (kind === "run") return h("span", { class: "check-icon" }, h("span", { class: "spinner", role: "img", "aria-label": "Checking" }));
+  const [sign, label] = CHECK_ICONS[kind] || CHECK_ICONS.wait;
+  return h("span", { class: `check-icon ${kind}`, role: "img", "aria-label": label }, sign);
+}
+
+function checkAccountRow(a) {
+  const count = (...kinds) => a.tests.filter((t) => kinds.includes(t.state)).length;
+  const bad = count("bad"), busy = count("run", "wait"), ok = count("ok"), total = a.tests.length;
+  const kind = bad ? "bad" : busy ? "run" : ok ? "ok" : "skip";
+  const text = busy ? `${total - busy} of ${total} done` : ok === total ? `All ${total} work` : `${ok} of ${total} work`;
+  const row = h("details", { class: "check-account" },
+    h("summary", {}, checkIcon(kind), h("b", {}, a.name),
+      h("span", { class: `rarity platform-${a.platform}` }, a.platform === "twitch" ? "Twitch" : "Kick"), h("span", { class: "muted small check-count" }, text)),
+    ...a.tests.map((t) => h("div", { class: "check-test" }, checkIcon(t.state), h("div", {}, t.label,
+      t.note ? h(t.state === "bad" ? "div" : "span", { class: t.state === "bad" ? "check-problem" : "muted small" }, t.state === "bad" ? t.note : ` · ${t.note}`) : null))));
+  row.open = checkOpen.has(a.id) ? checkOpen.get(a.id) : bad > 0;
+  row.querySelector("summary").addEventListener("click", () => checkOpen.set(a.id, !row.open));
+  return row;
+}
+
+function drawLoginCheck() {
+  const problems = loginCheck.accounts.reduce((n, a) => n + a.tests.filter((t) => t.state === "bad").length, 0);
+  const title = loginCheck.error ? "Couldn't check your accounts" : !loginCheck.done ? "Checking your accounts…"
+    : !loginCheck.accounts.length ? "No accounts yet" : problems ? `${plural(problems, "problem")} found` : "Everything works";
+  if ($("login-check-title").textContent !== title) $("login-check-title").textContent = title;
+  const focused = [...$("login-check-list").querySelectorAll("summary")].indexOf(document.activeElement);
+  $("login-check-list").replaceChildren(...loginCheck.accounts.map(checkAccountRow));
+  if (focused >= 0) $("login-check-list").querySelectorAll("summary")[focused]?.focus();
+  $("login-check-again").classList.toggle("hidden", !loginCheck.done || (!loginCheck.accounts.length && !loginCheck.error));
+}
+
+// only: one account's id (after adding it); without it every account.
+async function openLoginCheck(only = "") {
+  const id = Math.random().toString(36).slice(2);
+  loginCheck = { id, only, accounts: [], done: false };
+  checkOpen.clear();
+  drawLoginCheck();
+  $("login-check").classList.remove("hidden");
+  $("login-check-close").focus();
+  const result = await command("check_accounts", { check_id: id, only });
+  if (loginCheck.id !== id) return;
+  // the answer has everything too, in case the live connection to this page missed a step
+  loginCheck = { ...loginCheck, accounts: result.checks || loginCheck.accounts, done: true, error: !result.ok };
+  drawLoginCheck();
+}
+function loginCheckStep(event) {
+  if (event.check_id !== loginCheck.id || loginCheck.done) return;
+  loginCheck.accounts = event.accounts || [];
+  drawLoginCheck();
+}
+const closeLoginCheck = () => { $("login-check").classList.add("hidden"); loginCheck = { id: "", accounts: [], done: true }; };
+$("accounts-check").onclick = () => openLoginCheck();
+$("login-check-again").onclick = () => openLoginCheck(loginCheck.only);
+$("login-check-close").onclick = closeLoginCheck;
+$("login-check").addEventListener("click", (e) => { if (e.target.id === "login-check") closeLoginCheck(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("login-check").classList.contains("hidden")) closeLoginCheck(); });
 
 // Kick watch streak and level per account, read from Kick's API.
 // Level and streak of one account, in the menu above Settings; a picker when there are several.
@@ -1242,7 +1301,7 @@ async function startTwitchLogin() {
 }
 function twitchLoginDone(event) {
   if (event.login_id !== twitchLoginId) return;
-  if (event.ok) { $("twitch-login").classList.add("hidden"); twitchLoginId = ""; toast("Twitch", `Signed in as ${event.login}`); command("state"); }
+  if (event.ok) { $("twitch-login").classList.add("hidden"); twitchLoginId = ""; openLoginCheck(`twitch:${event.login}`); }
   else $("twitch-login-status").textContent = event.error || "Sign-in failed.";
 }
 $("twitch-login-start").onclick = startTwitchLogin;
@@ -1354,8 +1413,8 @@ async function handleLoginResult(result, retryStep) {
   if (!result.ok && !result.needs_name) { loginStep(retryStep); loginError(result.error); return; }
   if (result.needs_name || result.step === "name") result = (await askName()) || { ok: false };
   if (result.step === "done" || (result.ok && result.account_id && !result.step)) {
-    toast("Account saved", result.account_name || "");
     closeLogin();
+    openLoginCheck(result.account_id);
     return;
   }
   if (result.step === "code") { loginError(""); loginStep("login-code-form", result.message); return; }
@@ -1412,8 +1471,8 @@ $("login-paste-form").onsubmit = async (event) => {
   $("login-paste").value = "";
   if (!result.ok) { loginStep("login-paste-form"); loginError(result.error); return; }
   if (opened.login_id) command("cancel_login", opened);  // the container's own sign-in browser isn't needed anymore
-  toast("Account saved", result.account_name || "");
   closeLogin();
+  openLoginCheck(result.account_id);
 };
 $("login-enter-code").onclick = () => loginStep("login-code-form");
 $("login-use-viewer").onclick = () => loginStep("login-viewer", "Sign in to Kick in the container's browser:");
@@ -1428,7 +1487,7 @@ $("login-finish").onclick = async () => {
   loginError("");
   let result = await command("finish_login", login);
   if (result.needs_name) result = (await askName()) || { ok: false };
-  if (result.ok) { toast("Account saved", result.account_name || ""); closeLogin(); }
+  if (result.ok) { closeLogin(); openLoginCheck(result.account_id); }
   else if (result.error) loginError(`${result.error} Finish signing in first, then press Done.`);
 };
 
@@ -1881,6 +1940,7 @@ function connect() {
       case "subscriptions": if (!$("page-subs").classList.contains("hidden")) loadSubs(); break;
       case "twitch_import": importDone(event); break;
       case "twitch_login": twitchLoginDone(event); break;
+      case "login_check": loginCheckStep(event); break;
       case "drops_campaign":
         // The shown list stays until the new one is complete (refreshDrops replaces it).
         kickStatus(`Loading Kick drops… ${event.loaded} of ${event.total}`);

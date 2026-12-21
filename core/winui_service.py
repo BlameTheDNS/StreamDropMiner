@@ -20,6 +20,7 @@ from core.service.drop_history import DropHistoryMixin
 from core.service.points import PointsMixin
 from core.service.twitch import TwitchMixin
 from core.service.kick_subs import KickSubsMixin
+from core.service.checks import ChecksMixin
 
 TWITCH_SWITCHES = ("twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks",
                    "twitch_chat", "twitch_predictions", "twitch_drops", "twitch_drops_all", "twitch_drops_followed_only")
@@ -31,7 +32,7 @@ TWITCH_DROP_MODES = {"off": (False, False, False), "followed": (True, False, Tru
 
 class WinUIBackend(
     AccountsMixin, QueueMixin, RewardCasesMixin, FarmMixin, ProgressMixin, CampaignsMixin, NotificationsMixin,
-    PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin, TwitchMixin, KickSubsMixin, BackupsMixin,
+    PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin, TwitchMixin, KickSubsMixin, BackupsMixin, ChecksMixin,
 ):
     """Small command service that owns queue workers outside any UI toolkit."""
 

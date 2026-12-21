@@ -15,19 +15,7 @@ public sealed partial class AccountsPage : Page
 
     private async void CheckLogins_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
-        CheckLoginsButton.IsEnabled = false;
-        try
-        {
-            var result = await AppServices.Bridge.SendCommandAsync("check_accounts");
-            if (result.HasValue)
-            {
-                State.ApplyBackendState(result.Value);
-            }
-        }
-        finally
-        {
-            CheckLoginsButton.IsEnabled = true;
-        }
+        await LoginCheckDialog.ShowAsync(XamlRoot);
     }
 
     // ---- Twitch: a code to enter at twitch.tv/activate ----------------------------------------
@@ -73,6 +61,7 @@ public sealed partial class AccountsPage : Page
             XamlRoot = XamlRoot
         };
         var done = false;
+        var login = "";
         void OnEvent(string type, System.Text.Json.JsonElement ev)
         {
             if (type != "twitch_login" || !ev.TryGetProperty("login_id", out var id) || id.GetString() != loginId)
@@ -85,6 +74,7 @@ public sealed partial class AccountsPage : Page
                 if (ev.TryGetProperty("ok", out var good) && good.ValueKind == System.Text.Json.JsonValueKind.True)
                 {
                     done = true;
+                    login = ev.TryGetProperty("login", out var who) ? who.GetString() ?? "" : "";
                     dialog.Hide();
                 }
                 else
@@ -108,6 +98,10 @@ public sealed partial class AccountsPage : Page
             await AppServices.Bridge.SendCommandAsync("twitch_login_cancel", new { login_id = loginId });
         }
         await State.RefreshFromBridgeAsync();
+        if (done)
+        {
+            await LoginCheckDialog.ShowAsync(XamlRoot, $"twitch:{login}");
+        }
     }
 
     private async void AddAccount_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
@@ -304,6 +298,10 @@ public sealed partial class AccountsPage : Page
         }
 
         State.ApplyBackendState(finish.Value);
+        if (finish.Value.TryGetProperty("account_id", out var saved) && saved.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            await LoginCheckDialog.ShowAsync(XamlRoot, saved.GetString() ?? "");
+        }
     }
 
     private async Task<string?> AskAccountNameAsync()

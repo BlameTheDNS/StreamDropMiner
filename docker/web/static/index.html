@@ -268,7 +268,7 @@
     <!-- Accounts -->
     <section class="page hidden" id="page-accounts">
       <header class="page-head">
-        <div><h1>Accounts</h1><p class="muted">Kick and Twitch accounts. Kick logins are checked every few hours.</p></div>
+        <div><h1>Accounts</h1><p class="muted">Kick and Twitch accounts. Check logins tests if everything works.</p></div>
         <div class="row"><button id="accounts-check">Check logins</button><button class="primary" id="twitch-login-start">Add Twitch account</button><button class="primary" id="login-start">Add Kick account</button></div>
       </header>
       <div class="card login hidden" id="login">
@@ -564,6 +564,13 @@
       <h2 id="whats-new-title">What's new</h2>
       <div class="whats-new-body" id="whats-new-body"></div>
       <div class="row-buttons"><button class="primary" id="whats-new-close">Got it</button><a class="button" href="https://github.com/BlameTheDNS/StreamDropMiner/releases" target="_blank" rel="noopener">Older releases</a></div>
+    </div>
+  </div>
+  <div class="modal-back hidden" id="login-check">
+    <div class="modal login-check" role="dialog" aria-modal="true" aria-labelledby="login-check-title">
+      <h2 id="login-check-title" aria-live="polite">Checking your accounts…</h2>
+      <div class="check-list" id="login-check-list"></div>
+      <div class="row-buttons"><button id="login-check-again">Check again</button><button class="primary" id="login-check-close">Close</button></div>
     </div>
   </div>
   <div class="toasts" id="toasts"></div>

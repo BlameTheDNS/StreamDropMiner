@@ -719,6 +719,16 @@ class TwitchClient:
         self._spade_url = (found.group(1), time.time())
         return found.group(1)
 
+    def check_watch_time(self):
+        """Raises when the address Twitch counts watch time on can't be reached. Sends nothing."""
+        host = urllib.parse.urlsplit(self.spade_url()).hostname or ""
+        if is_blocked(host):
+            raise Blocked(host)
+        try:
+            socket.create_connection((host, 443), timeout=10).close()
+        except OSError:
+            raise TwitchError(f"Your network can't reach {host}, so Twitch doesn't count your watch time.") from None
+
     def minute_watched(self, channel_id, login, broadcast_id, game="", game_id=""):
         """Tell Twitch this account watched a minute. True when Twitch accepted it."""
         properties = {"channel_id": channel_id, "broadcast_id": broadcast_id, "player": "site",

@@ -504,3 +504,19 @@ tr.clickable:hover { background: var(--surface-2); }
 #twitch-goal { scroll-margin-top: 12px; }
 .bet-filter { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
 .goals.three { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+
+/* Check logins */
+.modal.login-check { max-width: 480px; }
+.check-list { overflow-y: auto; }
+.check-account { border-top: 1px solid var(--border); }
+.check-account summary { display: flex; align-items: center; gap: 10px; padding: 12px 2px; cursor: pointer; }
+.check-account summary b { min-width: 0; overflow-wrap: anywhere; }
+.check-count { margin-left: auto; white-space: nowrap; }
+.check-test { display: flex; gap: 10px; padding: 4px 2px 6px 30px; }
+.check-test:last-child { padding-bottom: 14px; }
+.check-test > div { flex: 1; min-width: 0; }
+.check-icon { flex: none; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: var(--muted); }
+.check-icon.ok { color: #2e9e4f; }
+.check-icon.bad { color: #fff; background: #c93a3a; border-radius: 50%; font-size: 13px; }
+.check-problem { margin-top: 4px; padding: 8px 10px; border-radius: 6px; font-size: 13px; background: color-mix(in srgb, #c93a3a 14%, transparent); }
+.login-check .row-buttons { justify-content: flex-end; margin: 14px 0 0; }

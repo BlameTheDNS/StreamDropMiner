@@ -449,11 +449,13 @@ public sealed partial class AboutPage : Page
         List<DropRow> Rows(IEnumerable<Campaign> items) => items.Select(TwitchRow).ToList();
         List<DropRow> ByOrder(string key) => Rows(placed[key].OrderBy(x => Num(x.C, "priority")).ThenBy(End, StringComparer.Ordinal));
         List<DropRow> ByEnd(string key) => Rows(placed[key].OrderBy(End, StringComparer.Ordinal));
+        // watched to the end, but Twitch only hands it out once the account is linked
+        var waiting = placed["link"].Count(x => x.Drops.Any(d => IsOpenDrop(d) && Num(d, "current") >= Num(d, "required")));
         DrawGroups(TwitchList,
             ("tw-now", "Farming now", ByOrder("now"), false, ""),
             ("tw-next", "Up next", ByOrder("next"), false, ""),
             ("tw-free", "Available", ByEnd("free"), false, "only farmed when you add them"),
-            ("tw-link", "Link your account first", ByEnd("link"), false, ""),
+            ("tw-link", "Link your account first", ByEnd("link"), true, waiting > 0 ? $"{waiting} fully watched, link to claim" : ""),
             ("tw-upcoming", "Upcoming", Rows(placed["upcoming"].OrderBy(x => Str(x.C, "starts_at"), StringComparer.Ordinal)), true, ""),
             ("tw-done", "Claimed", ByEnd("claimed"), true, ""),
             ("tw-other", "Other", ByEnd("other"), true, "nothing to watch, or Twitch shares no details"));

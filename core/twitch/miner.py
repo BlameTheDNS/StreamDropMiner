@@ -303,6 +303,11 @@ class TwitchMiner:
         self._set_state("stopped")
 
     @property
+    def live(self):
+        """True while the live connection for this account's points is up."""
+        return self._live is True
+
+    @property
     def stopped(self):
         return self._stop.is_set()
 
@@ -376,7 +381,8 @@ class TwitchMiner:
 
     # ---- setup and the slow loop -----------------------------------------------------------
 
-    def _setup(self):
+    def signed_in(self):
+        """The saved sign-in, checked with Twitch and renewed when needed. Raises SignInNeeded."""
         saved = self.store.load() or {}
         token = saved.get("access_token")
         if not token:
@@ -384,11 +390,16 @@ class TwitchMiner:
         try:
             who = tw.validate(token)
         except tw.SignInNeeded:
-            saved = self._refresh()
+            newer = self.store.load() or {}  # another thread may have renewed it just now
+            saved = newer if newer.get("access_token") not in (None, "", token) else self._refresh()
             who = tw.validate(saved["access_token"])
         if who["login"] and (who["login"] != saved.get("login") or who["user_id"] != saved.get("user_id")):
             saved.update(who)
             self.store.save(saved)
+        return saved
+
+    def _setup(self):
+        saved = self.signed_in()
         self.client = tw.TwitchClient(saved["access_token"], saved["device_id"], saved["user_id"], saved["login"])
         self._load_channels(first=True)
         self._gen += 1
@@ -596,7 +607,7 @@ class TwitchMiner:
             })
         new = self.on_subs(subs, first) or []
         for sub in [n for n in new if n.get("kind", "gift") == "gift"]:
-            self._log(f"🎁 [{self.login}] {sub['tier'] or 'Sub'} Gift Sub from {sub['gifter'] or 'Anonymous'} "
+            self._log(f"[{self.login}] {sub['tier'] or 'Sub'} Gift Sub from {sub['gifter'] or 'Anonymous'} "
                       f"for {sub['channel']}, ends at {sub['ends_at'][:16].replace('T', ' ')} UTC", sub["channel"])
         if first:
             saved["subs_synced"] = True
@@ -761,7 +772,7 @@ class TwitchMiner:
                 gain = balance - (c.balance or 0)
                 c.balance = balance
                 if gain > 0:
-                    self._log(f"🚀 +{gain} → {c.name} ({short(balance)}) - found by checking.", c)
+                    self._log(f"+{gain} → {c.name} ({short(balance)}) - found by checking.", c)
                 self.on_points(self.login, c.login, balance, "Watch", None)
             if ctx.get("claim_id"):
                 self._claim_bonus(c, ctx["claim_id"])
@@ -783,12 +794,12 @@ class TwitchMiner:
                 if amount > 0:
                     self._call(self.client.give_to_goal, c.id, goal["id"], amount)
                     c.balance -= amount
-                    self._log(f"🎯 {c.name}: gave {amount:,} points to the goal \"{goal.get('title', '')}\".", c)
+                    self._log(f"{c.name}: gave {amount:,} points to the goal \"{goal.get('title', '')}\".", c)
                     self.on_points(self.login, c.login, c.balance, "Goal", None)
         except tw.SignInNeeded:
             raise
         except Exception as exc:
-            self._log(f"🎯 {c.name}: couldn't give points to the goal: {exc}", c)
+            self._log(f"{c.name}: couldn't give points to the goal: {exc}", c)
 
     def _handle(self, topic, message):
         name, _, ids = topic.partition(".")
@@ -836,7 +847,7 @@ class TwitchMiner:
                 c.streak_done = True
                 self._remember_streaks(now=True)
                 event = ("streak", f"+{gain} - Watch Streak")
-            self._log(f"🚀 +{gain} → {c.name} ({short(balance)}) - Reason: {reason}.", c)
+            self._log(f"+{gain} → {c.name} ({short(balance)}) - Reason: {reason}.", c)
             self.on_points(self.login, c.login, balance, reason.replace("_", " ").title(), event)
         elif kind == "claim-available":
             c = self._channel(tw.dig(data, "claim", "channel_id"))
@@ -853,14 +864,14 @@ class TwitchMiner:
     def _claim_bonus(self, c, claim_id):
         if not self.settings().get("twitch_bonus_chests", True):
             return
-        self._log(f"🎁 Claiming the bonus for {c.name}!", c)
+        self._log(f"Claiming the bonus for {c.name}!", c)
         self._call(self.client.claim_points, c.id, claim_id)
         self.on_notify("twitch_bonus", "Bonus chest claimed", c.name)
 
     def _moment(self, cid, moment_id):
         c = self._channel(cid)
         if c and moment_id and self.settings().get("twitch_bonus_chests", True):
-            self._log(f"🎉 Claiming the moment for {c.name}!", c)
+            self._log(f"Claiming the moment for {c.name}!", c)
             self._call(self.client.claim_moment, moment_id)
 
     def _playback_message(self, cid, kind):
@@ -870,13 +881,13 @@ class TwitchMiner:
         if kind == "stream-up" and not c.online:
             c.went_live("")
             c.info_at = 0.0
-            self._log(f"🥳 {c.name} is live!", c)
+            self._log(f"{c.name} is live!", c)
             self.on_notify("twitch_live", f"{c.name} is live", f"twitch.tv/{c.login}")
         elif kind == "viewcount" and not c.online:
             c.went_live("")
         elif kind == "stream-down" and c.online:
             c.went_offline()
-            self._log(f"😴 {c.name} went offline.", c)
+            self._log(f"{c.name} went offline.", c)
             if self.drop_target and self.drop_target[0].id == c.id:
                 self._target_at = 0  # the drop channel left: find the next one now
 
@@ -887,7 +898,7 @@ class TwitchMiner:
             return
         self._raids.add(raid["id"])
         source = self._channel(cid)
-        self._log(f"🎭 Joining raid from {source.name if source else cid} to {raid.get('target_display_name') or raid.get('target_login')}!",
+        self._log(f"Joining raid from {source.name if source else cid} to {raid.get('target_display_name') or raid.get('target_login')}!",
                   source)
         self._call(self.client.join_raid, raid["id"])
         self.on_notify("twitch_raid", "Raid followed",
@@ -922,7 +933,7 @@ class TwitchMiner:
         entry["timer"] = threading.Timer(wait, self._place_bet, args=(event_id,))
         entry["timer"].daemon = True
         entry["timer"].start()
-        self._log(f"🔮 {c.name}: prediction \"{event.get('title', '')}\" opened, betting in {int(wait)}s.", c)
+        self._log(f"{c.name}: prediction \"{event.get('title', '')}\" opened, betting in {int(wait)}s.", c)
 
     def _place_bet(self, event_id):
         if self._stop.is_set():
@@ -933,11 +944,11 @@ class TwitchMiner:
         if not c or event.get("status") != "ACTIVE" or entry.get("placed") or not settings.get("twitch_predictions", True):
             return
         if not c.online:
-            self._log(f"🔮 {c.name}: skipped the prediction, the stream is offline.", c)
+            self._log(f"{c.name}: skipped the prediction, the stream is offline.", c)
             return
         choice = choose_bet(event, c.balance, settings.get("twitch_bet") or {})
         if not choice:
-            self._log(f"🔮 {c.name}: skipped \"{event.get('title', '')}\" (too few points or no clear side).", c)
+            self._log(f"{c.name}: skipped \"{event.get('title', '')}\" (too few points or no clear side).", c)
             return
         outcome, amount = choice
         try:
@@ -945,11 +956,11 @@ class TwitchMiner:
         except tw.SignInNeeded:
             raise
         except Exception as exc:
-            self._log(f"🔮 {c.name}: prediction failed: {exc}", c)
+            self._log(f"{c.name}: prediction failed: {exc}", c)
             return
         entry["placed"] = {"outcome": outcome.get("title", ""), "points": amount}
         title = outcome.get("title", "")
-        self._log(f"🍀 {c.name}: placed {amount:,} points on {title} - \"{event.get('title', '')}\".", c)
+        self._log(f"{c.name}: placed {amount:,} points on {title} - \"{event.get('title', '')}\".", c)
         self.on_points(self.login, c.login, c.balance or 0, "Prediction", ("prediction", f"Prediction made: {amount} on {title}"))
 
     def _prediction_result(self, kind, prediction):
@@ -968,7 +979,7 @@ class TwitchMiner:
             text, marker = f"LOSE: -{spent}", "lose"
         else:
             text, marker = "REFUND", None
-        self._log(f"📊 {c.name}: prediction result {text}.", c)
+        self._log(f"{c.name}: prediction result {text}.", c)
         self.on_notify("prediction_result", f"Prediction at {c.name}", text)
         if marker:
             balance = (c.balance or 0) + (won if kind == "WIN" else 0)
@@ -1022,7 +1033,7 @@ class TwitchMiner:
         summary = ", ".join(f"{n} {s.lower()}" for s, n in sorted((counts or {}).items()))
         if summary and summary != self._drops_summary:
             self._drops_summary = summary
-            self._log(f"📦 [{self.login}] Twitch lists drop campaigns: {summary}.")
+            self._log(f"[{self.login}] Twitch lists drop campaigns: {summary}.")
         now = _now_iso()
         fresh = {}
         for c in campaigns:
@@ -1033,6 +1044,7 @@ class TwitchMiner:
                 if got:
                     d.update(current=got["current"], claimed=got["claimed"], instance_id=got["instance_id"])
             fresh[c["id"]] = c
+        self._mark_claimed(fresh, progress, claimed)
         with self._lock:
             self.campaigns = fresh
             self._drops_synced = datetime.now(timezone.utc).isoformat()
@@ -1044,10 +1056,33 @@ class TwitchMiner:
         for c in fresh.values():
             if not c["connected"] and open_drops(c) and c["id"] not in self._said and self._wants_game(c, settings):
                 self._said.add(c["id"])
-                self._log(f"🔗 [{self.login}] {c['game']}: link your account for \"{c['name']}\" first"
+                self._log(f"[{self.login}] {c['game']}: link your account for \"{c['name']}\" first"
                           + (f" ({c['link_url']})." if c["link_url"] else "."))
         self._claim_ready()
         self._report_drops()
+
+    def _mark_claimed(self, campaigns, progress, claimed):
+        """Twitch takes a campaign off the in-progress list once everything in it is claimed, so it would look new.
+        What you got while it ran tells it apart, unless another running campaign gives the same reward."""
+        got = {e["id"]: e["at"][:19] for e in claimed if e["id"] and e["at"]}
+
+        def during(d, benefit):
+            at = got.get(benefit["id"])
+            return bool(at) and (d["starts_at"] or "")[:19] <= at and (not d["ends_at"] or at < d["ends_at"][:19])
+
+        givers = {}
+        for c in campaigns.values():
+            for d in c["drops"]:
+                for b in d["benefits"]:
+                    if during(d, b):
+                        givers.setdefault(b["id"], set()).add(c["id"])
+        for c in campaigns.values():
+            if any(d["id"] in progress for d in c["drops"]):
+                continue  # Twitch says itself how far this one is
+            before = {d["id"] for d in (self.campaigns.get(c["id"]) or {}).get("drops") or [] if d["claimed"]}
+            for d in c["drops"]:
+                d["claimed"] = d["id"] in before or bool(d["benefits"]) and all(
+                    during(d, b) and len(givers[b["id"]]) == 1 for b in d["benefits"])
 
     def _wants_game(self, campaign, settings):
         games = [str(g).lower() for g in settings.get("auto_add_games") or []]
@@ -1084,11 +1119,11 @@ class TwitchMiner:
                 status = getattr(self.client, "last_claim_status", "") or "no answer"
                 if self._claim_said.get(d["id"]) != status:
                     self._claim_said[d["id"]] = status
-                    self._log(f"📦 [{self.login}] Twitch didn't hand out {d['name']} yet ({status}); trying again soon.")
+                    self._log(f"[{self.login}] Twitch didn't hand out {d['name']} yet ({status}); trying again soon.")
                 continue
             d["claimed"] = True
             reward = ", ".join(b["name"] for b in d["benefits"]) or d["name"]
-            self._log(f"🎁 [{self.login}] Claimed {reward} - {c['game']} ({c['name']}).")
+            self._log(f"[{self.login}] Claimed {reward} - {c['game']} ({c['name']}).")
             now = datetime.now(timezone.utc).isoformat()
             image = d["benefits"][0]["image"] if d["benefits"] else ""
             entries = [{"key": f"twitch|{self.login}|{b['id'] or d['id']}", "platform": "twitch",
@@ -1112,7 +1147,7 @@ class TwitchMiner:
             if d["id"] not in self._claim_said:
                 self._claim_said[d["id"]] = ""
                 why = "" if c["connected"] else " Link your account for it first."
-                self._log(f"📦 [{self.login}] {c['game']}: {d['name']} is fully watched; waiting for Twitch to let "
+                self._log(f"[{self.login}] {c['game']}: {d['name']} is fully watched; waiting for Twitch to let "
                           f"it be claimed.{why}")
         if pending:
             self._drops_at = min(self._drops_at, time.monotonic() + CLAIM_RETRY_SECONDS)
@@ -1130,7 +1165,7 @@ class TwitchMiner:
             target = self._channel(data.get("channel_id")) or self._extra.get(str(data.get("channel_id")))
             if current != before and (current % 10 == 0 or current >= d["required"] or before == 0):
                 done = sum(1 for x in c["drops"] if x["claimed"] or x["current"] >= x["required"])
-                self._log(f"📦 {target.name if target else c['game']}: {c['game']}: {d['name']}: "
+                self._log(f"{target.name if target else c['game']}: {c['game']}: {d['name']}: "
                           f"{current}/{d['required']} min ({done}/{len(c['drops'])} drops)", target)
             if current >= d["required"]:
                 self._drops_at = min(self._drops_at, time.monotonic() + 30)  # its claim id comes with the inventory
@@ -1255,7 +1290,7 @@ class TwitchMiner:
         old = self.drop_target
         if channel is None:
             if old:
-                self._log(f"📦 [{self.login}] No Twitch drops to watch right now.")
+                self._log(f"[{self.login}] No Twitch drops to watch right now.")
             self.drop_target = None
         elif self.settings().get("twitch_drops_paused", False):
             return  # Stop queue was pressed while this channel was being found
@@ -1263,7 +1298,7 @@ class TwitchMiner:
             self.drop_target = (channel, campaign["id"])
             if not old or old[0].id != channel.id or old[1] != campaign["id"]:
                 drop = open_drops(campaign)
-                self._log(f"📦 [{self.login}] Watching {channel.name}{f' ({why})' if why else ''} for "
+                self._log(f"[{self.login}] Watching {channel.name}{f' ({why})' if why else ''} for "
                           f"{campaign['game']}: {drop[0]['name'] if drop else campaign['name']}.", channel)
                 self._drop_watch = {"channel": channel.id, "since": time.monotonic(), "progress_at": time.monotonic()}
                 if not old or old[0].id != channel.id:  # a new channel, not just the next campaign on it
@@ -1282,7 +1317,7 @@ class TwitchMiner:
         if now - max(self._drop_watch["since"], self._drop_watch["progress_at"]) > DROP_STUCK_SECONDS:
             channel = target[0]
             self._skip_until[channel.id] = now + 60 * 60
-            self._log(f"📦 [{self.login}] No drop progress on {channel.name}, trying another channel.", channel)
+            self._log(f"[{self.login}] No drop progress on {channel.name}, trying another channel.", channel)
             self.drop_target = None
             self._target_at = 0  # choose again now
 
@@ -1293,7 +1328,7 @@ class TwitchMiner:
             return ""
         channel = target[0]
         self._skip_until[channel.id] = time.monotonic() + 30 * 60
-        self._log(f"📦 [{self.login}] Skipped {channel.name} for drops (30 minutes).", channel)
+        self._log(f"[{self.login}] Skipped {channel.name} for drops (30 minutes).", channel)
         self.drop_target = None
         self._target_at = 0
         self._report_drops()
@@ -1388,7 +1423,7 @@ class TwitchMiner:
             if [c.id for c in picked] != [c.id for c in self.watching]:
                 self.watching = picked
                 if picked:
-                    self._log(f"👀 [{self.login}] Watching {' and '.join(c.name for c in picked)}.")
+                    self._log(f"[{self.login}] Watching {' and '.join(c.name for c in picked)}.")
                 try:
                     self.on_status()
                 except Exception:
@@ -1415,7 +1450,7 @@ class TwitchMiner:
                     c.playlist = ""  # a new token and playlist next round
                     c.fails += 1
                     if c.fails == 3:
-                        self._log(f"⚠️ {c.name}: watching doesn't work right now ({exc}); trying again.", c)
+                        self._log(f"{c.name}: watching doesn't work right now ({exc}); trying again.", c)
             self._remember_streaks()
             try:
                 self._check_points()
@@ -1428,7 +1463,7 @@ class TwitchMiner:
         if why == self.blocked:
             return
         self.blocked = why
-        self._log(f"⚠️ [{self.login}] {why}" if why else f"[{self.login}] Watch time reaches Twitch again.")
+        self._log(f"[{self.login}] {why}" if why else f"[{self.login}] Watch time reaches Twitch again.")
         try:
             self.on_status()
         except Exception:
@@ -1441,7 +1476,7 @@ class TwitchMiner:
         before = c.unpaid
         c.unpaid += WATCH_SECONDS
         if before < NOT_COUNTING_SECONDS <= c.unpaid:
-            self._log(f"⚠️ {c.name}: {NOT_COUNTING_SECONDS // 60} minutes watched and Twitch gave no points. "
+            self._log(f"{c.name}: {NOT_COUNTING_SECONDS // 60} minutes watched and Twitch gave no points. "
                       "Is this account watching on more than two channels, or somewhere else too?", c)
 
     def _watch_once(self, c):
@@ -1467,7 +1502,7 @@ class TwitchMiner:
         if not found:
             return
         who, channel, text = found.groups()
-        self._log(f"💬 {who} at {channel}: {text[:300]}", channel)
+        self._log(f"{who} at {channel}: {text[:300]}", channel)
         now = time.monotonic()
         if now - self._mentioned.get(channel, -60) >= 60:
             self._mentioned[channel] = now

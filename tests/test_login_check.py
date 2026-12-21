@@ -1,0 +1,137 @@
+"""Check logins (Kick and Twitch), and Twitch campaigns that are fully claimed."""
+import threading
+import unittest
+from unittest import mock
+
+from core.service import checks
+from core.service.twitch import TwitchMixin
+from core.twitch import client as tw
+from tests.test_twitch_miner import DropClient, DropTests, campaign
+
+FAR = "2099-01-01T00:00:00Z"
+
+
+class App(checks.ChecksMixin):
+    def __init__(self, kick="ok", twitch=True):
+        self._lock = threading.RLock()
+        self.config = mock.Mock(accounts=[{"id": "K1", "name": "Snuggie"}])
+        self._account_checks, self._kick = {}, kick
+        self._twitch_miners = {}
+        self._twitch, self.events = twitch, []
+
+    def emit(self, event):
+        self.events.append(event)
+
+    def state(self):
+        return {"items": []}
+
+    def _twitch_accounts(self):
+        return [{"login": "dutch"}] if self._twitch else []
+
+    def _twitch_settings(self):
+        return {}
+
+    def _check_accounts(self, only=None):
+        self._account_checks[only] = {"login": self._kick}
+
+
+def twitch_client(blocked=False):
+    client = mock.Mock()
+    client.follows.return_value = [{}, {}]
+    client.check_watch_time.side_effect = tw.Blocked("spade.twitch.tv") if blocked else None
+    client.check_watch_time.return_value = None
+    return client
+
+
+class LoginCheckTests(unittest.TestCase):
+    def run_check(self, app, payload=None, client=None, miner=None, sign_in=None):
+        if miner:
+            app._twitch_miners["dutch"] = miner
+        saved = {"access_token": "t", "device_id": "d", "user_id": "1", "login": "dutch"}
+        with mock.patch.object(checks.kick_viewer, "available", return_value=True), \
+                mock.patch.object(checks.kick_viewer, "can_watch"), \
+                mock.patch.object(checks, "kick_api_request", return_value=(200, {"data": []})), \
+                mock.patch.object(checks.TwitchMiner, "signed_in", side_effect=sign_in, return_value=saved), \
+                mock.patch.object(checks.tw, "TwitchClient", return_value=client or twitch_client()), \
+                mock.patch.object(checks, "LIVE_WAIT_SECONDS", 0):
+            result = app.check_accounts(payload)
+        return {a["id"]: {t["key"]: (t["state"], t["note"]) for t in a["tests"]} for a in result["checks"]}
+
+    def miner(self, live=True):
+        miner = mock.Mock(live=live, state="running", error="")
+        miner.signed_in.return_value = {"access_token": "t", "device_id": "d", "user_id": "1", "login": "dutch"}
+        return miner
+
+    def test_both_sites_and_every_step_is_told(self):
+        app = App()
+        rows = self.run_check(app, {"check_id": "x"}, miner=self.miner())
+        self.assertEqual({"K1", "twitch:dutch"}, set(rows))
+        self.assertEqual({"ok"}, {state for tests in rows.values() for state, _ in tests.values()})
+        self.assertEqual("2 channels", rows["twitch:dutch"]["follows"][1])
+        self.assertTrue(all(e["type"] == "login_check" and e["check_id"] == "x" for e in app.events))
+        self.assertEqual([False, True], [app.events[0]["done"], app.events[-1]["done"]])
+        self.assertEqual("wait", app.events[0]["accounts"][0]["tests"][0]["state"])
+
+    def test_blocked_watch_time_and_no_live_connection(self):
+        rows = self.run_check(App(), {"only": "twitch:Dutch"}, twitch_client(blocked=True), self.miner(live=False))
+        self.assertEqual(["twitch:dutch"], list(rows))
+        self.assertEqual("bad", rows["twitch:dutch"]["watch"][0])
+        self.assertIn("spade.twitch.tv", rows["twitch:dutch"]["watch"][1])
+        self.assertEqual("bad", rows["twitch:dutch"]["live"][0])
+
+    def test_dead_logins_skip_the_rest(self):
+        rows = self.run_check(App(kick="expired"), sign_in=tw.SignInNeeded("Sign in again."))
+        self.assertEqual(["bad", "skip", "skip"], [s for s, _ in rows["K1"].values()])
+        self.assertEqual(["bad", "skip", "skip", "skip"], [s for s, _ in rows["twitch:dutch"].values()])
+
+    def test_twitch_switched_off_is_not_a_problem(self):
+        rows = self.run_check(App())
+        self.assertEqual("skip", rows["twitch:dutch"]["live"][0])
+
+
+class ClaimedTests(unittest.TestCase):
+    def sync(self, campaigns, awards, progress=None):
+        client = DropClient(campaigns, progress)
+        client.drop_inventory = lambda: (client.progress, [
+            {"id": i, "name": i, "image": "", "game": "Rust", "at": at} for i, at in awards])
+        miner, _ = DropTests.miner(DropTests(), client)
+        miner._sync_drops()
+        return miner
+
+    def claimed(self, miner):
+        return {c: [d["claimed"] for d in found["drops"]] for c, found in miner.campaigns.items()}
+
+    def test_finished_campaign_is_not_new_again(self):
+        rust = campaign("c1", "Rust", "1", FAR, [("d1", "Hoodie", 60), ("d2", "Hat", 120)])
+        miner = self.sync([rust], [("b-d1", "2026-12-05T10:00:00Z"), ("b-d2", "2026-12-06T10:00:00Z")])
+        self.assertEqual({"c1": [True, True]}, self.claimed(miner))
+
+    def test_a_reward_from_before_the_campaign_does_not_count(self):
+        rust = campaign("c1", "Rust", "1", FAR, [("d1", "Hoodie", 60)])
+        self.assertEqual({"c1": [False]}, self.claimed(self.sync([rust], [("b-d1", "2026-11-05T10:00:00Z")])))
+
+    def test_same_reward_in_two_campaigns_stays_open(self):
+        one, two = (campaign(c, "Rust", "1", FAR, [(d, "Crate", 60)]) for c, d in (("c1", "d1"), ("c2", "d2")))
+        two["drops"][0]["benefits"][0]["id"] = "b-d1"
+        self.assertEqual({"c1": [False], "c2": [False]},
+                         self.claimed(self.sync([one, two], [("b-d1", "2026-12-05T10:00:00Z")])))
+
+    def test_twitchs_own_progress_wins(self):
+        rust = campaign("c1", "Rust", "1", FAR, [("d1", "Hoodie", 60)])
+        progress = {"d1": {"current": 5, "claimed": False, "instance_id": "", "campaign_id": "c1"}}
+        self.assertEqual({"c1": [False]}, self.claimed(self.sync([rust], [("b-d1", "2026-12-05T10:00:00Z")], progress)))
+
+    def test_unlisted_campaign_comes_from_the_history(self):
+        app = TwitchMixin()
+        app._lock = threading.RLock()
+        entry = {"key": "k", "account_id": "twitch:dutch", "campaign_id": "c9", "campaign": "Old", "reward": "Hat",
+                 "campaign_ends_at": FAR}
+        app._drop_history = [entry, dict(entry, campaign_id="c1"), dict(entry, campaign_id="c8", campaign_ends_at="2020-01-01"),
+                             dict(entry, campaign_id="c7", account_id="twitch:other")]
+        shown = app._with_claimed({"login": "dutch", "campaigns": [{"id": "c1"}]})
+        self.assertEqual(["c1", "c9"], [c["id"] for c in shown["campaigns"]])
+        self.assertTrue(shown["campaigns"][1]["drops"][0]["claimed"])
+
+
+if __name__ == "__main__":
+    unittest.main()

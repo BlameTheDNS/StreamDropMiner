@@ -387,7 +387,29 @@ class TwitchMixin:
         snapshots = dict(self._twitch_drop_cache())
         signed_in = {a.get("login") for a in self._twitch_accounts() if a.get("login")}
         return {"ok": True, "refreshing": refreshing,
-                "accounts": [snapshots[l] for l in sorted(snapshots) if l in signed_in]}
+                "accounts": [self._with_claimed(snapshots[l]) for l in sorted(snapshots) if l in signed_in]}
+
+    def _with_claimed(self, snapshot):
+        """The snapshot plus running campaigns Twitch doesn't list any more because you have everything,
+        from the drop history."""
+        listed = {c.get("id") for c in snapshot.get("campaigns") or []}
+        now = datetime.now(timezone.utc).isoformat()[:19]
+        gone = {}
+        for e in list(getattr(self, "_drop_history", None) or []):
+            cid = e.get("campaign_id")
+            if (not cid or cid in listed or e.get("account_id") != f"twitch:{snapshot.get('login')}"
+                    or str(e.get("campaign_ends_at") or "")[:19] <= now):
+                continue
+            c = gone.setdefault(cid, {
+                "id": cid, "name": e.get("campaign") or "", "game": e.get("game") or "", "game_id": "",
+                "game_image": e.get("game_image") or "", "starts_at": e.get("campaign_starts_at") or "",
+                "ends_at": e["campaign_ends_at"], "connected": True, "link_url": "", "allowed": None, "drops": [],
+                "watching": "", "wanted": False, "anywhere": False, "added": False, "priority": 0, "cares": False,
+                "upcoming": False})
+            c["drops"].append({"id": e.get("key") or "", "name": e.get("reward") or "", "required": 0, "subs": 0,
+                               "current": 0, "claimed": True, "instance_id": "",
+                               "benefits": [{"id": "", "name": e.get("reward") or "", "image": e.get("image") or ""}]})
+        return dict(snapshot, campaigns=list(snapshot.get("campaigns") or []) + list(gone.values())) if gone else snapshot
 
     def _twitch_points(self, account, channel, balance, reason, event):
         self.add_points(account, channel, balance, reason, event)
@@ -484,7 +506,7 @@ class TwitchMixin:
                 self.config.save()
         for a in reached:
             text = f"You have {balance:,} points on {channel}: enough for {a.get('title') or 'a reward'} ({int(a.get('cost') or 0):,})."
-            self._log(f"🔔 {text}", "Twitch points", channel, platform="twitch")
+            self._log(f"{text}", "Twitch points", channel, platform="twitch")
             try:
                 self._notify("Enough points", text, "points_goal", "twitch")
             except Exception:
