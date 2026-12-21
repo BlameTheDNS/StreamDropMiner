@@ -123,6 +123,40 @@ public sealed partial class AccountsPage : Page
         }
     }
 
+    /// <summary>The account's Kick login as a code, for the lite Docker image (which has no Chrome to sign in with).</summary>
+    private async void CopyLoginCode_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string accountId })
+        {
+            return;
+        }
+        var confirm = new ContentDialog
+        {
+            Title = "Copy login code?",
+            Content = "Paste it in the lite Docker version, on Accounts, Add Kick account. The code is your Kick login: whoever has it can use your account, so don't share it.\n\nKick counts one stream per account, so don't let this app and Docker watch with the same account.",
+            PrimaryButtonText = "Copy",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+        if (await confirm.ShowThemedAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+        var result = await AppServices.Bridge.SendCommandAsync("copy_login_code", new { account_id = accountId });
+        string? error = null;
+        if (!result.HasValue || IsError(result.Value, out error))
+        {
+            await ShowMessageAsync("Couldn't copy the login code", error ?? "The backend didn't answer.");
+            return;
+        }
+        var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        package.SetText(result.Value.GetProperty("code").GetString() ?? "");
+        // it works like a password: keep it out of the clipboard history and off other devices
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContentWithOptions(package,
+            new Windows.ApplicationModel.DataTransfer.ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
+    }
+
     private async void RenameAccount_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
         if (sender is not Button button || button.Tag is not string accountId || string.IsNullOrWhiteSpace(accountId))

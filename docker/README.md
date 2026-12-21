@@ -62,9 +62,12 @@ What you give up:
 
 - **No Chrome to fall back to.** When Kick stops counting light mode for a drop, the normal image switches
   to Chrome; lite tells you and keeps trying.
-- **Kick sign-in needs a login code.** Accounts → Add Kick account has a small browser extension that copies
-  your Kick login from your own Chrome, Edge or Brave. Paste the code and you're in. Or restore a backup from
-  the normal image. When Kick's login expires, copy a new code.
+- **You can't sign in to Kick with your password in lite.** Accounts → Add Kick account shows three other ways:
+  - **Windows app:** Accounts → Copy login code, and paste it in lite.
+  - **Normal image:** run `:latest` once with the same `/data`, sign in, and go back to `:lite`.
+  - **Browser:** a small extension copies the login from your own Chrome, Edge or Brave.
+
+  When Kick's login expires, do the same again.
 
 It uses the same `/data` and `/backups`, so you can switch between the two by changing the tag. You
 don't need `shm_size` for it.

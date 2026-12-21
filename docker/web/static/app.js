@@ -1339,7 +1339,9 @@ function closeLogin() {
 async function startLogin(accountId = null) {
   loginError("");
   $("login").classList.remove("hidden");
-  if (info.lite) { login = { account_id: accountId }; loginStep("login-paste-form"); $("login-paste").focus(); return; }
+  const again = (state.accounts || []).find((a) => a.id === accountId);
+  $("login-title").textContent = again ? `Sign in to Kick again: ${again.name}` : "Sign in to Kick";
+  if (info.lite) { login = { account_id: accountId }; showPasteForm(); return; }
   loginStep("login-busy", "Opening Kick in the container…");
   const result = await command("start_login", accountId ? { account_id: accountId } : {});
   if (!result.ok) { closeLogin(); return; }
@@ -1385,10 +1387,30 @@ $("login-code-form").onsubmit = async (event) => {
   loginStep("login-busy", "Checking the code…");
   handleLoginResult(await command("login_code", { ...login, code: $("login-code").value }), "login-code-form");
 };
-$("login-use-paste").onclick = () => { loginError(""); loginStep("login-paste-form"); $("login-paste").focus(); };
+// Signing in with a login code: pick what you have, and see only the steps for that.
+let loginWay = "windows";
+function showLoginWay(way) {
+  loginWay = way;
+  document.querySelectorAll("[data-way]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.way === way);
+    b.setAttribute("aria-pressed", b.dataset.way === way ? "true" : "false");
+  });
+  document.querySelectorAll("[data-waypanel]").forEach((p) => p.classList.toggle("hidden", p.dataset.waypanel !== way));
+  for (const id of ["login-paste-box", "login-paste-add"]) $(id).classList.toggle("hidden", way === "docker");
+}
+document.querySelectorAll("[data-way]").forEach((b) => b.addEventListener("click", () => { loginError(""); showLoginWay(b.dataset.way); }));
+function showPasteForm() {
+  loginError("");
+  $("way-docker").classList.toggle("hidden", !info.lite);  // the normal image signs in by itself
+  showLoginWay(loginWay);
+  loginStep("login-paste-form");
+}
+$("login-use-paste").onclick = showPasteForm;
 $("login-paste-form").onsubmit = async (event) => {
   event.preventDefault();
   if (!login) return;
+  if (loginWay === "docker") return;
+  if (!$("login-paste").value.trim()) { loginError("Paste the login code first."); return; }
   const opened = login;
   loginError("");
   loginStep("login-busy", "Checking the login with Kick…");
