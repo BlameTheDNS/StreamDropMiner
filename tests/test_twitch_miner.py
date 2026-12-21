@@ -461,6 +461,47 @@ class FakeHermes:
         pass
 
 
+class WatchingTests(unittest.TestCase):
+    PLAYLIST = "\n".join(f"#EXTINF:2.000,live\nhttps://x.test/{i}.ts" for i in range(12))
+
+    def client(self, status=200):
+        from core.twitch import client as tw
+        asked = []
+
+        def http(method, url, data=None, headers=None, timeout=20):
+            if method == "GET":
+                return 200, self.PLAYLIST.encode()
+            asked.append(url)
+            return (status(url) if callable(status) else status), b""
+
+        return tw, tw.TwitchClient("t", "d", "1", "me"), http, asked
+
+    def test_every_new_piece_is_requested_once(self):
+        tw, client, http, asked = self.client()
+        seen = []
+        with mock.patch.object(tw, "http", http):
+            self.assertEqual(12, client.watch_segments("https://x.test/list", seen))
+            self.assertEqual(0, client.watch_segments("https://x.test/list", seen))
+        self.assertEqual(12, len(set(asked)))
+
+    def test_one_refused_piece_is_fine_all_of_them_is_not(self):
+        tw, client, http, _ = self.client(lambda url: 404 if url.endswith("/0.ts") else 200)
+        with mock.patch.object(tw, "http", http):
+            self.assertEqual(11, client.watch_segments("https://x.test/list", []))
+        tw, client, http, _ = self.client(403)
+        with mock.patch.object(tw, "http", http), self.assertRaises(tw.TwitchError):
+            client.watch_segments("https://x.test/list", [])
+
+    def test_watching_without_points_is_said_once(self):
+        miner, out = make_miner()
+        c = miner.channels["10"]
+        for _ in range(3 * m.NOT_COUNTING_SECONDS // m.WATCH_SECONDS):
+            miner._count_unpaid(c)
+        self.assertEqual(1, sum("gave no points" in line for line in out["logs"]))
+        miner._points_message("points-earned", {"balance": {"channel_id": "10", "balance": 9}, "point_gain": {"total_points": 10}})
+        self.assertEqual(0, c.unpaid)
+
+
 class OldMinerParityTests(unittest.TestCase):
     EVENT = {"outcomes": [
         {"id": "a", "title": "Yes", "total_users": 60, "total_points": 6000, "top_predictors": [{"points": 300}]},

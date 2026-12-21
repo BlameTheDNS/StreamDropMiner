@@ -661,25 +661,27 @@ class TwitchClient:
             raise TwitchError("empty stream playlist")
         return lines[-1]  # the last one is the lowest quality
 
-    def watch_segments(self, playlist_url, seen, every_segment=False):
-        """HEAD the newest segment (or every new one). Returns how many were requested; raises when it fails."""
+    def watch_segments(self, playlist_url, seen):
+        """Ask for every new piece of the stream, as a player does: Twitch only counts watch time (points and drops)
+        for a stream whose pieces are requested. Returns how many were; raises when none came through."""
         status, body = http("GET", playlist_url, headers={"User-Agent": UA_WEB})
         if status != 200:
             raise TwitchError(f"stream playlist {status}")
         lines = body.decode("utf-8", "replace").splitlines()
         segments = [lines[i + 1].strip() for i, line in enumerate(lines[:-1]) if line.startswith("#EXTINF")]
-        if not every_segment:
-            segments = segments[-1:]
-        sent = 0
+        sent, failed = 0, 0
         for url in segments:
             if url in seen:
                 continue
             status, _ = http("HEAD", url, headers={"User-Agent": UA_WEB})
-            if status != 200:
-                raise TwitchError(f"segment {status}")
             seen.append(url)
-            sent += 1
+            if status == 200:
+                sent += 1
+            else:
+                failed = status
         del seen[:-200]
+        if failed and not sent:
+            raise TwitchError(f"stream pieces refused ({failed})")
         return sent
 
     def spade_url(self):

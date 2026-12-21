@@ -28,6 +28,7 @@ WATCH_SECONDS = 20  # one round: each watched channel gets a minute-watched once
 SLOTS = 2  # Twitch counts watch time on two channels per account at a time
 STREAK_SECONDS = 7 * 60  # a watch streak is in after a few minutes of a stream
 TOPICS_PER_SOCKET = 50
+NOT_COUNTING_SECONDS = 20 * 60  # watched this long without a single point: say so
 SUBSCRIBE_RETRIES = 5  # Twitch refused a topic: ask again this many times
 POINTS_CHECK_SECONDS = 5 * 60  # ask the watched channels' balance and bonus chest too, next to the live messages
 HERMES_URL = f"wss://hermes.twitch.tv/v1?clientId={tw.CLIENT_ID_WEB}"
@@ -215,6 +216,8 @@ class Channel:
         self.playlist = ""
         self.playlist_at = 0.0
         self.seen = []
+        self.fails = 0  # watch rounds in a row that failed
+        self.unpaid = 0  # seconds watched since its points last went up
 
     def went_live(self, broadcast_id=""):
         if broadcast_id and broadcast_id != self.broadcast_id:
@@ -753,6 +756,7 @@ class TwitchMiner:
             balance = ctx.get("balance")
             c.bonus = ctx.get("bonus") or 0.0
             if balance is not None and balance != c.balance:
+                c.unpaid = 0
                 gain = balance - (c.balance or 0)
                 c.balance = balance
                 if gain > 0:
@@ -825,6 +829,7 @@ class TwitchMiner:
             if not c or balance is None:
                 return
             c.balance = balance
+            c.unpaid = 0
             event = None
             if reason == "WATCH_STREAK":
                 c.streak_done = True
@@ -1390,7 +1395,9 @@ class TwitchMiner:
             for c in picked:
                 try:
                     if self._watch_once(c):
+                        c.fails = 0
                         c.watched += WATCH_SECONDS
+                        self._count_unpaid(c)
                         if c.login.lower() in self._manual and self.on_manual:
                             self.on_manual(c.login.lower(), WATCH_SECONDS)
                 except tw.SignInNeeded as exc:
@@ -1400,8 +1407,11 @@ class TwitchMiner:
                         self._set_state("sign_in", str(exc))
                         self._log(f"[{self.login}] {exc}")
                         return
-                except Exception:
+                except Exception as exc:
                     c.playlist = ""  # a new token and playlist next round
+                    c.fails += 1
+                    if c.fails == 3:
+                        self._log(f"⚠️ {c.name}: watching doesn't work right now ({exc}); trying again.", c)
             self._remember_streaks()
             try:
                 self._check_points()
@@ -1409,6 +1419,16 @@ class TwitchMiner:
                 pass  # the next watch round signs in again, or says it can't
             self._check_drop_stuck()
             self._sleep(WATCH_SECONDS - (time.monotonic() - started))
+
+    def _count_unpaid(self, c):
+        """Watching without earning means Twitch isn't counting it: that belongs in the log, not hidden."""
+        if c.id not in self.channels or not c.points_enabled:
+            return
+        before = c.unpaid
+        c.unpaid += WATCH_SECONDS
+        if before < NOT_COUNTING_SECONDS <= c.unpaid:
+            self._log(f"⚠️ {c.name}: {NOT_COUNTING_SECONDS // 60} minutes watched and Twitch gave no points. "
+                      "Is this account watching on more than two channels, or somewhere else too?", c)
 
     def _watch_once(self, c):
         now = time.monotonic()
@@ -1424,8 +1444,7 @@ class TwitchMiner:
             value, signature = self.client.playback_token(c.login)
             c.playlist = self.client.lowest_quality_playlist(c.login, value, signature)
             c.playlist_at = now
-        for_drops = bool(self.drop_target and self.drop_target[0].id == c.id)
-        self.client.watch_segments(c.playlist, c.seen, every_segment=for_drops)
+        self.client.watch_segments(c.playlist, c.seen)
         return self.client.minute_watched(c.id, c.login, c.broadcast_id, c.game, c.game_id)
 
     def _mention(self, line):
