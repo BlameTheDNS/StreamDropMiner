@@ -3,16 +3,36 @@
     x:Class="KickDropsMiner_WinUI.Pages.SettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d">
+    xmlns:c="using:KickDropsMiner_WinUI.Controls">
 
     <Page.Resources>
-        <Style x:Key="SettingsCard" TargetType="Border">
-            <Setter Property="Padding" Value="14" />
-            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Style x:Key="RowSwitch" TargetType="ToggleSwitch" BasedOn="{StaticResource DefaultToggleSwitchStyle}">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="OnContent" Value="" />
+            <Setter Property="OffContent" Value="" />
+        </Style>
+        <Style x:Key="GroupTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,24,0,4" />
+        </Style>
+        <!-- The steps of the overview: normal, chosen and switched off -->
+        <Style x:Key="Step" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
+            <Setter Property="Padding" Value="14,10" />
+            <Setter Property="CornerRadius" Value="8" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+        <Style x:Key="StepChosen" TargetType="Button" BasedOn="{StaticResource Step}">
+            <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="Padding" Value="13,9" />
+        </Style>
+        <Style x:Key="StepOff" TargetType="Button" BasedOn="{StaticResource Step}">
+            <Setter Property="Background" Value="Transparent" />
         </Style>
     </Page.Resources>
 
@@ -20,298 +40,262 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <StackPanel>
-            <TextBlock FontSize="30" FontWeight="SemiBold" Text="Settings" />
-            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="App, Kick, Twitch and notifications." />
-        </StackPanel>
+        <TextBlock FontSize="30" FontWeight="SemiBold" Text="Settings" />
 
         <SelectorBar x:Name="TabsBar" Grid.Row="1" SelectionChanged="Tabs_SelectionChanged">
-            <SelectorBarItem Text="General" Tag="general" IsSelected="True" />
-            <SelectorBarItem Text="Kick" Tag="kick" />
-            <SelectorBarItem Text="Twitch" Tag="twitch" />
+            <SelectorBarItem Text="Drops" Tag="drops" IsSelected="True" />
+            <SelectorBarItem Text="Points" Tag="points" />
             <SelectorBarItem Text="Notifications" Tag="notifications" />
+            <SelectorBarItem Text="App" Tag="app" />
         </SelectorBar>
 
-        <!-- Each site has its own sub-tabs, so Twitch can get player settings later -->
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
-            <StackPanel x:Name="KickSubTabs" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
-                <ToggleButton x:Name="KickQueueTab" Content="Queue" Tag="kick/queue" Click="SubTab_Click" CornerRadius="14" />
-                <ToggleButton x:Name="KickPlayerTab" Content="Player" Tag="kick/player" Click="SubTab_Click" CornerRadius="14" />
-            </StackPanel>
-            <StackPanel x:Name="TwitchSubTabs" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
-                <ToggleButton x:Name="TwitchPointsTab" Content="Channel points" Tag="twitch/points" Click="SubTab_Click" CornerRadius="14" />
-                <ToggleButton x:Name="TwitchDropsTab" Content="Drops" Tag="twitch/drops" Click="SubTab_Click" CornerRadius="14" />
-            </StackPanel>
-        </StackPanel>
-
-        <ScrollViewer Grid.Row="3">
-            <Grid Padding="0,4,0,24">
-
-                <!-- General -->
-                <StackPanel x:Name="GeneralPanel" Spacing="12">
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="2*" />
-                        </Grid.ColumnDefinitions>
-                        <Border Style="{StaticResource SettingsCard}">
-                            <StackPanel Spacing="8">
-                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Appearance" />
-                                <ComboBox x:Name="ThemeModeBox" Header="Theme" MinWidth="180" SelectionChanged="ThemeMode_SelectionChanged">
-                                    <ComboBoxItem Content="Auto" Tag="auto" />
-                                    <ComboBoxItem Content="Light" Tag="light" />
-                                    <ComboBoxItem Content="Dark" Tag="dark" />
-                                </ComboBox>
-                                <ComboBox x:Name="LanguageBox" Header="Language" MinWidth="180" SelectionChanged="Language_SelectionChanged">
-                                    <ComboBoxItem Content="English" Tag="en" />
-                                    <ComboBoxItem Content="French" Tag="fr" />
-                                </ComboBox>
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="1" Style="{StaticResource SettingsCard}">
-                            <StackPanel Spacing="8">
-                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="App" />
-                                <Grid ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <ToggleSwitch x:Name="CloseToTraySwitch" Header="Keep running in tray" Toggled="Setting_Toggled"
-                                        ToolTipService.ToolTip="Closing the window keeps watching in the background." />
-                                    <ToggleSwitch x:Name="StartWithWindowsSwitch" Grid.Column="1" Header="Start with Windows" Toggled="StartWithWindows_Toggled"
-                                        ToolTipService.ToolTip="Start minimized to the tray when you sign in." />
-                                </Grid>
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <Button x:Name="CheckUpdatesButton" MinWidth="170" Click="CheckUpdates_Click" Content="Check for updates" />
-                                    <Button Click="WhatsNew_Click" Content="What's new" />
-                                    <TextBlock x:Name="UpdateStatusText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-                    </Grid>
-
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel Spacing="10">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Games to farm by themselves" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Border Padding="5,0" CornerRadius="3" Background="#53FC18" VerticalAlignment="Top" Margin="0,2,0,0">
-                                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="Black" Text="Kick" />
-                                </Border>
-                                <TextBlock MaxWidth="760" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
-                                           Text="New drops of these games, also upcoming ones, are added to the queue as soon as Kick lists them (checked every 15 minutes). A drop you remove is not added again." />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Border Padding="5,0" CornerRadius="3" Background="#9146FF" VerticalAlignment="Top" Margin="0,2,0,0">
-                                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
-                                </Border>
-                                <TextBlock MaxWidth="760" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
-                                           Text="Campaigns of these games are farmed without adding them, on a channel you follow or the top stream (see Twitch, Drops)." />
-                            </StackPanel>
-                            <VariableSizedWrapGrid x:Name="AutoGamesPanel" Orientation="Horizontal" ItemHeight="36" />
-                            <TextBlock x:Name="AutoGamesEmpty" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="No games chosen." />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <AutoSuggestBox x:Name="AutoGameBox" MinWidth="220" PlaceholderText="Rust"
-                                                TextChanged="AutoGame_TextChanged" QuerySubmitted="AutoGame_QuerySubmitted" />
-                                <Button Click="AutoGameAdd_Click" Content="Add game" />
-                            </StackPanel>
-                            <ComboBox x:Name="AutoAccountBox" Header="Kick account for new drops" MinWidth="220" SelectionChanged="AutoAccount_SelectionChanged" />
+        <ScrollViewer Grid.Row="2">
+            <!-- a column of at most 820 wide, on the left -->
+            <Grid Padding="0,0,16,32">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="100*" MaxWidth="820" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                    <StackPanel x:Name="DropsPanel" Visibility="Visible">
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,20,0,4">
+                            <Border Padding="6,1" CornerRadius="3" Background="#53FC18" VerticalAlignment="Center">
+                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="Black" Text="Kick" />
+                            </Border>
+                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="What gets watched" />
                         </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel Spacing="8">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Move to another install" />
-                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
-                                       Text="Export your accounts (with their saved Kick login), queue and settings to one file, and import it in the Docker version or on another PC: no need to sign in again. Keep the file private: it holds your Kick sign-in." />
+                        <Grid x:Name="KickFlow" Margin="0,4,0,0" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,20,0,4">
+                            <Border Padding="6,1" CornerRadius="3" Background="#9146FF" VerticalAlignment="Center">
+                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
+                            </Border>
+                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="Which channel is used" />
+                        </StackPanel>
+                        <Grid x:Name="TwitchFlow" Margin="0,4,0,0" />
+                    <StackPanel x:Name="GamesPanel" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Your games" />
+                        <c:SettingRow Title="Games to farm by themselves" Hint="For Kick and Twitch"
+                                      More="Kick: new and upcoming drops of these games join your queue as soon as Kick lists them (checked every 15 minutes). A drop you remove isn't added again. Twitch: campaigns of these games are farmed without adding them.">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Click="Export_Click" Content="Export..." />
-                                <Button Click="Import_Click" Content="Import..." />
-                                <TextBlock x:Name="TransferStatusText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                                <AutoSuggestBox x:Name="AutoGameBox" Width="232" PlaceholderText="Rust" TextChanged="AutoGame_TextChanged" QuerySubmitted="AutoGame_QuerySubmitted" />
+                                <Button Click="AutoGameAdd_Click" Content="Add" />
                             </StackPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- The old Twitch Channel Points Miner: points history, gift subs, drops and settings -->
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel Spacing="8">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Import from Twitch Channel Points Miner" />
-                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
-                                       Text="Zip the old miner's folder (analytics, logs and run.py; leave out cookies) and choose it here. Brings over your points history, streaks, predictions, gift subs and drops from its logs, and its settings. Import again any time: only what's new gets added, and settings you changed here are kept unless run.py changed." />
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <Button x:Name="TwitchImportButton" Click="TwitchImport_Click" Content="Choose zip..." />
-                                <ProgressRing x:Name="TwitchImportRing" Width="20" Height="20" IsActive="False" />
-                            </StackPanel>
-                            <InfoBar x:Name="TwitchImportResult" IsClosable="True" IsOpen="False" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource SettingsCard}">
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Browser" />
-                                <TextBlock x:Name="BrowserPathsText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
-                            </StackPanel>
-                            <Button Grid.Column="1" Click="Chromedriver_Click" Content="Chromedriver..." />
-                            <Button Grid.Column="2" Click="Extension_Click" Content="Chrome extension..." />
-                        </Grid>
-                    </Border>
-                </StackPanel>
-
-                <!-- Queue -->
-                <Grid x:Name="QueuePanel" MaxWidth="560" HorizontalAlignment="Left" Visibility="Collapsed">
-                    <Border Style="{StaticResource SettingsCard}" VerticalAlignment="Top">
-                        <StackPanel Spacing="8">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Queue" />
-                            <ToggleSwitch x:Name="AutoStartSwitch" Header="Auto-start queue" Toggled="Setting_Toggled" />
-                            <ToggleSwitch x:Name="ParallelAccountsSwitch" Header="Watch with every account at once" Toggled="Setting_Toggled"
-                                ToolTipService.ToolTip="Each account watches its own stream at the same time." />
-                            <ToggleSwitch x:Name="AutoClaimRewardsSwitch" Header="Claim reward cases" Toggled="Setting_Toggled"
-                                ToolTipService.ToolTip="Claim Kick's daily, weekly and event reward cases as soon as the watch time is reached." />
-                            <ToggleSwitch x:Name="FarmRewardCasesSwitch" Header="Watch for reward cases when idle" Toggled="Setting_Toggled"
-                                ToolTipService.ToolTip="When an account has no drop to watch, it watches a stream until all its reward cases are claimed. Drops always come first." />
-                            <TextBox x:Name="FarmChannelBox" Header="Channel for reward cases" PlaceholderText="Top live stream" MinWidth="170"
-                                LostFocus="FarmChannel_LostFocus" KeyDown="FarmChannel_KeyDown"
-                                ToolTipService.ToolTip="Watched while it is live; otherwise the most-watched live stream. Leave empty to always use the top stream." />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button MinWidth="170" Click="ManualCheckDrops_Click" Content="Manual check drops" />
-                                <Button MinWidth="170" Click="DeleteFinishedDrops_Click" Content="Delete finished drops" />
-                            </StackPanel>
-                            <TextBlock x:Name="ManualCheckStatus" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
-                        </StackPanel>
-                    </Border>
-
-                </Grid>
-
-                <!-- Twitch: channel points on every followed channel -->
-                <StackPanel x:Name="TwitchPanel" Spacing="12" Visibility="Collapsed">
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel Spacing="4">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Channel points" />
-                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
-                                       Text="Every Twitch account (add one on Accounts) collects points on all channels it follows. Twitch counts watch time on two channels per account at a time; the rest works on all of them." />
-                            <ToggleSwitch x:Name="TwitchPointsSwitch" Tag="twitch_points" Header="Collect channel points" Toggled="TwitchSwitch_Toggled" />
-                            <ToggleSwitch x:Name="TwitchChestsSwitch" Tag="twitch_bonus_chests" Header="Claim bonus chests and moments" Toggled="TwitchSwitch_Toggled" />
-                            <ToggleSwitch x:Name="TwitchRaidsSwitch" Tag="twitch_follow_raids" Header="Follow raids" Toggled="TwitchSwitch_Toggled" />
-                            <ToggleSwitch x:Name="TwitchStreaksSwitch" Tag="twitch_watch_streaks" Header="Keep watch streaks (watch new streams first)" Toggled="TwitchSwitch_Toggled" />
-                            <ToggleSwitch x:Name="TwitchChatSwitch" Tag="twitch_chat" Header="Sit in chat of live channels (never types)" Toggled="TwitchSwitch_Toggled" />
-                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
-                                       Text="Predictions are set on Twitch Points, under Predictions." />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-
-                <!-- Twitch: drops -->
-                <Border x:Name="TwitchDropsPanel" Style="{StaticResource SettingsCard}" MaxWidth="560" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">
-                    <StackPanel Spacing="8">
-                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Drops" />
-                        <ComboBox x:Name="TwitchDropsModeBox" Header="Which channels count" MinWidth="280" SelectionChanged="TwitchDropsMode_SelectionChanged">
-                            <ComboBoxItem Content="Off" Tag="off" />
-                            <ComboBoxItem Content="Only channels you follow" Tag="followed" />
-                            <ComboBoxItem Content="Followed, then top (your games)" Tag="auto" />
-                            <ComboBoxItem Content="Followed, then top (all drops)" Tag="all" />
-                        </ComboBox>
-                        <TextBlock x:Name="TwitchDropsModeNote" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
-                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
-                                   Text="The order is set on the Main menu; games to farm by themselves are on General." />
+                        </c:SettingRow>
+                        <c:WrapPanel x:Name="AutoGamesPanel" Margin="0,8" />
+                        <c:SettingRow Title="Kick account for new drops">
+                            <ComboBox x:Name="AutoAccountBox" Width="300" SelectionChanged="AutoAccount_SelectionChanged" />
+                        </c:SettingRow>
                     </StackPanel>
-                </Border>
-
-                <!-- Player -->
-                <Border x:Name="PlayerPanel" Style="{StaticResource SettingsCard}" MaxWidth="520" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">
-                    <StackPanel Spacing="8">
-                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Kick player" />
-                        <ToggleSwitch x:Name="LightModeSwitch" Toggled="Setting_Toggled">
-                            <ToggleSwitch.Header>
-                                <StackPanel>
-                                    <TextBlock Text="Light mode (no video)" />
-                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Watches Kick without Chrome. Switches a drop to the Chrome player when Kick stops counting it. Kick counts one stream per account: don't watch Kick on the same account elsewhere meanwhile." TextWrapping="Wrap" />
-                                </StackPanel>
-                            </ToggleSwitch.Header>
-                        </ToggleSwitch>
-                        <ToggleSwitch x:Name="MuteSwitch" Header="Mute" Toggled="Setting_Toggled" />
-                        <ToggleSwitch x:Name="HidePlayerSwitch" Toggled="Setting_Toggled">
-                            <ToggleSwitch.Header>
-                                <StackPanel>
-                                    <TextBlock Text="Hide player" />
-                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Chrome runs off-screen, not in the taskbar" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </ToggleSwitch.Header>
-                        </ToggleSwitch>
-                        <ToggleSwitch x:Name="MiniPlayerSwitch" Toggled="Setting_Toggled">
-                            <ToggleSwitch.Header>
-                                <StackPanel>
-                                    <TextBlock Text="Mini player" />
-                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Small Chrome window in the top-left corner" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </ToggleSwitch.Header>
-                        </ToggleSwitch>
-                        <ComboBox x:Name="StreamQualityBox" Header="Stream resolution" MinWidth="160" SelectionChanged="StreamQuality_SelectionChanged">
-                            <ComboBoxItem Content="160p" Tag="160" />
-                            <ComboBoxItem Content="320p" Tag="320" />
-                            <ComboBoxItem Content="480p" Tag="480" />
-                            <ComboBoxItem Content="720p" Tag="720" />
-                            <ComboBoxItem Content="1080p" Tag="1080" />
-                        </ComboBox>
-                    </StackPanel>
-                </Border>
-
-                <!-- Notifications -->
-                <StackPanel x:Name="NotificationsPanel" Spacing="12" Visibility="Collapsed">
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel Spacing="8">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="What goes where" />
-                            <ToggleSwitch x:Name="NotificationsSwitch" Header="Notifications" Toggled="Setting_Toggled"
-                                ToolTipService.ToolTip="Turns every notification on or off." />
-                            <StackPanel Orientation="Horizontal" Spacing="24">
-                                <ToggleSwitch x:Name="NotifyKickSwitch" Header="About Kick" Tag="notify_kick" Toggled="NotifySite_Toggled" />
-                                <ToggleSwitch x:Name="NotifyTwitchSwitch" Header="About Twitch" Tag="notify_twitch" Toggled="NotifySite_Toggled" />
+                    <StackPanel x:Name="QueuePanel" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Your queue" />
+                        <c:SettingRow Title="Start the queue when the app starts">
+                            <ToggleSwitch x:Name="AutoStartSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Watch with every account at once">
+                            <ToggleSwitch x:Name="ParallelAccountsSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Change the order">
+                            <Button Click="MainMenu_Click" Content="Main menu" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Progress and finished drops">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Click="ManualCheckDrops_Click" Content="Check progress" />
+                                <Button Click="DeleteFinishedDrops_Click" Content="Delete finished" />
                             </StackPanel>
-                            <ComboBox x:Name="NotifyBatchBox" Header="Discord and Pushover" MinWidth="320" SelectionChanged="NotifyBatch_SelectionChanged">
-                                <ComboBoxItem Content="Send each one at once" Tag="0" />
-                                <ComboBoxItem Content="Combine what comes within 1 minute" Tag="60" />
-                                <ComboBoxItem Content="Combine what comes within 5 minutes" Tag="300" />
-                                <ComboBoxItem Content="Combine what comes within 15 minutes" Tag="900" />
+                        </c:SettingRow>
+                        <TextBlock x:Name="ManualCheckStatus" Margin="0,8,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                    </StackPanel>
+                    <StackPanel x:Name="CasesPanel" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Reward cases" />
+                        <c:SettingRow Title="Claim reward cases">
+                            <ToggleSwitch x:Name="AutoClaimRewardsSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Watch for them when no drop needs watching" Hint="Needs claiming on">
+                            <ToggleSwitch x:Name="FarmRewardCasesSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Kick channel to watch" Hint="Empty: the top live stream">
+                            <TextBox x:Name="FarmChannelBox" Width="300" PlaceholderText="Top live stream" LostFocus="FarmChannel_LostFocus" KeyDown="FarmChannel_KeyDown" />
+                        </c:SettingRow>
+                    </StackPanel>
+                    <StackPanel x:Name="TwitchDropsPanel" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Twitch drops" />
+                        <c:SettingRow x:Name="TwitchDropsModeRow" Title="Which channels count">
+                            <ComboBox x:Name="TwitchDropsModeBox" Width="300" SelectionChanged="TwitchDropsMode_SelectionChanged">
+                                <ComboBoxItem Content="Off" Tag="off" />
+                                <ComboBoxItem Content="Only channels you follow" Tag="followed" />
+                                <ComboBoxItem Content="Followed, then top (your games)" Tag="auto" />
+                                <ComboBoxItem Content="Followed, then top (all drops)" Tag="all" />
                             </ComboBox>
-                            <Grid x:Name="NotifyGrid" MaxWidth="640" HorizontalAlignment="Left" ColumnSpacing="8" RowSpacing="2" />
-                            <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
-                                       Text="Windows is a notification from the app; Discord and Pushover need their keys below." />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Change the order">
+                            <Button Click="MainMenu_Click" Content="Main menu" />
+                        </c:SettingRow>
+                    </StackPanel>
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Kick player" />
+                        <c:SettingRow Title="Light mode" Hint="Watches without Chrome and without video"
+                                      More="Switches a drop to the Chrome player when Kick stops counting it. Kick counts one stream per account, so don't watch Kick on the same account elsewhere (or in a second miner) meanwhile.">
+                            <ToggleSwitch x:Name="LightModeSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Mute">
+                            <ToggleSwitch x:Name="MuteSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Hide player" Hint="Chrome runs off-screen, not in the taskbar">
+                            <ToggleSwitch x:Name="HidePlayerSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Mini player" Hint="Small Chrome window in the top-left corner">
+                            <ToggleSwitch x:Name="MiniPlayerSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Stream resolution">
+                            <ComboBox x:Name="StreamQualityBox" Width="300" SelectionChanged="StreamQuality_SelectionChanged">
+                                <ComboBoxItem Content="160p" Tag="160" />
+                                <ComboBoxItem Content="320p" Tag="320" />
+                                <ComboBoxItem Content="480p" Tag="480" />
+                                <ComboBoxItem Content="720p" Tag="720" />
+                                <ComboBoxItem Content="1080p" Tag="1080" />
+                            </ComboBox>
+                        </c:SettingRow>
+                    </StackPanel>
+                    <StackPanel x:Name="PointsPanel" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,20,0,4">
+                            <Border Padding="6,1" CornerRadius="3" Background="#9146FF" VerticalAlignment="Center">
+                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
+                            </Border>
+                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="Channel points" />
                         </StackPanel>
-                    </Border>
-
-                    <!-- The keys are saved by the backend and never shown again -->
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel Spacing="8">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Discord and Pushover" />
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="2*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <PasswordBox x:Name="DiscordWebhookBox" Header="Discord webhook URL" PlaceholderText="https://discord.com/api/webhooks/..."
-                                             ToolTipService.ToolTip="In Discord: Server settings, Integrations, Webhooks, New webhook, Copy webhook URL." />
-                                <PasswordBox x:Name="PushoverUserBox" Grid.Column="1" Header="Pushover user key" PlaceholderText="From pushover.net" />
-                                <PasswordBox x:Name="PushoverTokenBox" Grid.Column="2" Header="Pushover application token" PlaceholderText="Create an application on pushover.net" />
-                            </Grid>
+                        <c:SettingRow Title="Collect channel points" Hint="On every channel you follow"
+                                      More="Every Twitch account collects points on all channels it follows. Twitch counts watch time on two channels per account at a time; everything else works on all of them.">
+                            <ToggleSwitch x:Name="TwitchPointsSwitch" Tag="twitch_points" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Claim bonus chests and moments">
+                            <ToggleSwitch x:Name="TwitchChestsSwitch" Tag="twitch_bonus_chests" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Follow raids">
+                            <ToggleSwitch x:Name="TwitchRaidsSwitch" Tag="twitch_follow_raids" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Keep watch streaks" Hint="Watches new streams first">
+                            <ToggleSwitch x:Name="TwitchStreaksSwitch" Tag="twitch_watch_streaks" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Sit in chat of live channels" Hint="Never types">
+                            <ToggleSwitch x:Name="TwitchChatSwitch" Tag="twitch_chat" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Predictions">
+                            <Button Click="Predictions_Click" Content="Open" />
+                        </c:SettingRow>
+                    </StackPanel>
+                    <StackPanel x:Name="NotificationsPanel" Visibility="Collapsed">
+                        <c:SettingRow Title="Notifications">
+                            <ToggleSwitch x:Name="NotificationsSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="About Kick">
+                            <ToggleSwitch x:Name="NotifyKickSwitch" Tag="notify_kick" Style="{StaticResource RowSwitch}" Toggled="NotifySite_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="About Twitch">
+                            <ToggleSwitch x:Name="NotifyTwitchSwitch" Tag="notify_twitch" Style="{StaticResource RowSwitch}" Toggled="NotifySite_Toggled" />
+                        </c:SettingRow>
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="What goes where" />
+                        <Grid x:Name="NotifyGrid" ColumnSpacing="8" RowSpacing="2" />
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Discord and Pushover" />
+                        <c:SettingRow Title="Combine messages">
+                            <ComboBox x:Name="NotifyBatchBox" Width="300" SelectionChanged="NotifyBatch_SelectionChanged">
+                                <ComboBoxItem Content="No, send each at once" Tag="0" />
+                                <ComboBoxItem Content="Within 1 minute" Tag="60" />
+                                <ComboBoxItem Content="Within 5 minutes" Tag="300" />
+                                <ComboBoxItem Content="Within 15 minutes" Tag="900" />
+                            </ComboBox>
+                        </c:SettingRow>
+                        <c:SettingRow Title="Discord webhook URL"
+                                      More="In Discord: Server settings, Integrations, Webhooks, New webhook, Copy webhook URL.">
+                            <PasswordBox x:Name="DiscordWebhookBox" Width="300" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Pushover user key"
+                                      More="Both come from pushover.net: your user key is on the front page, the token comes with an application you create there.">
+                            <PasswordBox x:Name="PushoverUserBox" Width="300" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Pushover application token">
+                            <PasswordBox x:Name="PushoverTokenBox" Width="300" />
+                        </c:SettingRow>
+                        <c:SettingRow x:Name="NotifyKeysRow" Title="Keys">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Click="NotifySave_Click" Content="Save" Style="{StaticResource AccentButtonStyle}" />
-                                <Button Click="NotifyTest_Click" Content="Send test" />
                                 <Button Click="NotifyClear_Click" Content="Clear" />
-                                <TextBlock x:Name="NotifyStatusText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                                <Button Click="NotifyTest_Click" Content="Send test" />
+                                <Button Click="NotifySave_Click" Content="Save" Style="{StaticResource AccentButtonStyle}" />
                             </StackPanel>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-
+                        </c:SettingRow>
+                    </StackPanel>
+                    <StackPanel x:Name="AppPanel" Visibility="Collapsed">
+                        <c:SettingRow x:Name="VersionRow" Title="Version">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Click="WhatsNew_Click" Content="What's new" />
+                                <Button x:Name="CheckUpdatesButton" Click="CheckUpdates_Click" Content="Check for updates" />
+                            </StackPanel>
+                        </c:SettingRow>
+                        <c:SettingRow Title="Theme">
+                            <ComboBox x:Name="ThemeModeBox" Width="300" SelectionChanged="ThemeMode_SelectionChanged">
+                                <ComboBoxItem Content="Auto" Tag="auto" />
+                                <ComboBoxItem Content="Light" Tag="light" />
+                                <ComboBoxItem Content="Dark" Tag="dark" />
+                            </ComboBox>
+                        </c:SettingRow>
+                        <c:SettingRow Title="Language">
+                            <ComboBox x:Name="LanguageBox" Width="300" SelectionChanged="Language_SelectionChanged">
+                                <ComboBoxItem Content="English" Tag="en" />
+                                <ComboBoxItem Content="French" Tag="fr" />
+                            </ComboBox>
+                        </c:SettingRow>
+                        <c:SettingRow Title="Keep running in tray" Hint="Closing the window keeps watching">
+                            <ToggleSwitch x:Name="CloseToTraySwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Start with Windows" Hint="Starts in the tray when you sign in">
+                            <ToggleSwitch x:Name="StartWithWindowsSwitch" Style="{StaticResource RowSwitch}" Toggled="StartWithWindows_Toggled" />
+                        </c:SettingRow>
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Backup" />
+                        <c:SettingRow Title="Back up everything" Hint="Also moves you to another PC or to Docker"
+                                      More="Everything in one file: settings, queue, Kick and Twitch sign-ins, points, drops and subs history. Keep it private: whoever has it can use your accounts. The folder is on this PC, so save a copy somewhere else too.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Click="BackupFolder_Click" Content="Open folder" />
+                                <Button x:Name="BackupButton" Click="Backup_Click" Content="Back up now" Style="{StaticResource AccentButtonStyle}" />
+                            </StackPanel>
+                        </c:SettingRow>
+                        <c:SettingRow Title="Automatic backup" Hint="Keeps the last 7">
+                            <ComboBox x:Name="AutoBackupBox" Width="300" SelectionChanged="AutoBackup_SelectionChanged">
+                                <ComboBoxItem Content="Off" Tag="off" />
+                                <ComboBoxItem Content="Every day" Tag="day" />
+                                <ComboBoxItem Content="Every week" Tag="week" />
+                            </ComboBox>
+                        </c:SettingRow>
+                        <c:SettingRow Title="Restore from a file" Hint="Made here, on another PC or in Docker"
+                                      More="Replaces everything in this install. What's here now is saved as a backup first.">
+                            <Button Click="RestoreFile_Click" Content="Choose file" />
+                        </c:SettingRow>
+                        <StackPanel x:Name="BackupList" />
+                        <TextBlock x:Name="BackupStatusText" Margin="0,8,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Move and import" />
+                        <c:SettingRow Title="Share with another install" Hint="Keep the file private: it holds your Kick sign-in"
+                                      More="One file with your Kick accounts, queue and settings. Importing adds them to what the other install already has.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Click="Import_Click" Content="Import" />
+                                <Button Click="Export_Click" Content="Export" />
+                            </StackPanel>
+                        </c:SettingRow>
+                        <TextBlock x:Name="TransferStatusText" Margin="0,8,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                        <c:SettingRow Title="Twitch Channel Points Miner" Hint="Bring over your history"
+                                      More="Zip the old miner's folder (analytics, logs and run.py; leave out cookies). It brings over your points history, streaks, predictions, gift subs, drops and settings. Importing again only adds what's new, and settings you changed here are kept unless run.py changed.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <ProgressRing x:Name="TwitchImportRing" Width="20" Height="20" IsActive="False" />
+                                <Button x:Name="TwitchImportButton" Click="TwitchImport_Click" Content="Choose zip" />
+                            </StackPanel>
+                        </c:SettingRow>
+                        <InfoBar x:Name="TwitchImportResult" IsClosable="True" IsOpen="False" />
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Chrome" />
+                        <c:SettingRow x:Name="ChromedriverRow" Title="Chromedriver">
+                            <Button Click="Chromedriver_Click" Content="Choose" />
+                        </c:SettingRow>
+                        <c:SettingRow x:Name="ExtensionRow" Title="Chrome extension">
+                            <Button Click="Extension_Click" Content="Choose" />
+                        </c:SettingRow>
+                    </StackPanel>
             </Grid>
         </ScrollViewer>
     </Grid>

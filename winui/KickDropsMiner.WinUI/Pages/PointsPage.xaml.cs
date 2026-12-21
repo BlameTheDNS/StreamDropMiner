@@ -33,6 +33,9 @@ public sealed partial class PointsPage : Page
     ];
     private static string _lastTab = "channels";
 
+    /// <summary>Opens the page on this tab next time (for links from other pages).</summary>
+    public static void OpenNext(string tab) => _lastTab = tab;
+
     private readonly LineChart TotalChart = new();
     private readonly LineChart HistoryChart = new();
     private readonly List<PointsChannel> _channels = [];

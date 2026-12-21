@@ -76,6 +76,16 @@ class BackupTests(BackupCase):
         self.assertFalse(self.exists("other.txt"))
         self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.data), "evil.txt")))
 
+    def test_other_platform_keeps_local_settings(self):
+        self.write("config.json", '{"mute": true, "hide_player": true}')
+        path = os.path.join(self.data, "win.zip")
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(backup.MANIFEST, json.dumps({"format": backup.FORMAT, "version": 1, "platform": "windows"}))
+            archive.writestr("config.json", '{"mute": false, "hide_player": false, "chromedriver_path": "C:/x.exe"}')
+        backup.stage(path)
+        self.assertTrue(backup.apply_staged())
+        self.assertEqual(json.loads(self.read("config.json")), {"mute": False, "hide_player": True})
+
     def test_refuses_other_files(self):
         self.write("some.zip", "no zip")
         for path in (os.path.join(self.data, "some.zip"), self.make_zip({"config.json": "{}"}, version=99), self.make_zip({})):

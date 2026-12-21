@@ -114,6 +114,8 @@ docker run -d --name streamdropminer \
   ghcr.io/blamethedns/streamdropminer:latest
 ```
 
+Want it smaller? `ghcr.io/blamethedns/streamdropminer:lite` leaves out Chrome (about 290 MB instead of 1.5 GB). See [the lite image](docker/README.md#the-lite-image) for what you give up.
+
 Open `http://<server>:8080` and sign in as `admin`. Works on any x86-64 server or NAS, including Unraid. All options: [docker/README.md](docker/README.md).
 
 </td>

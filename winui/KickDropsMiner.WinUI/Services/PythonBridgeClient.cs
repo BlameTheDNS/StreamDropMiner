@@ -202,6 +202,20 @@ public sealed class PythonBridgeClient
         }
     }
 
+    /// <summary>Stops the backend cleanly and starts it again, so a restored backup is read.</summary>
+    public async Task RestartAsync()
+    {
+        try
+        {
+            await Task.Run(() => Shutdown());
+        }
+        finally
+        {
+            _shuttingDown = false;
+        }
+        await EnsureStartedAsync();
+    }
+
     private static ProcessStartInfo? CreateStartInfo()
     {
         ProcessStartInfo startInfo;

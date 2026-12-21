@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import zipfile
 from datetime import datetime, timezone
 
@@ -25,12 +26,18 @@ FILES = ("config.json", "drop_history.json", "reward_history.json", "subscriptio
 FOLDERS = ("cookies", "twitch")
 KEEP_AUTOMATIC = 7
 MAX_UNPACKED = 2 * 1024 ** 3
+# Paths and windows of one kind of install; a backup from the other kind doesn't change these.
+LOCAL_SETTINGS = ("chromedriver_path", "extension_path", "hide_player", "mini_player", "close_to_tray")
 _NAME = re.compile(r"[\w][\w .()+-]*\.zip")
 
 
 def folder():
     """Where backups go: /backups in Docker (KDM_BACKUP_DIR), else next to the other data."""
     return os.environ.get("KDM_BACKUP_DIR") or os.path.join(DATA_DIR, "backups")
+
+
+def _platform():
+    return "windows" if sys.platform == "win32" and not os.environ.get("KDM_BACKUP_DIR") else "docker"
 
 
 def on_host():
@@ -89,7 +96,7 @@ def create(kind="manual", app_version=""):
     try:
         with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr(MANIFEST, json.dumps({
-                "format": FORMAT, "version": VERSION, "kind": kind, "app_version": app_version,
+                "format": FORMAT, "version": VERSION, "kind": kind, "app_version": app_version, "platform": _platform(),
                 "created_at": datetime.now(timezone.utc).isoformat()}))
             for file in FILES:
                 if os.path.isfile(os.path.join(DATA_DIR, file)):
@@ -155,6 +162,20 @@ def _move_all(source, target):
             shutil.move(os.path.join(source, name), os.path.join(target, name))
 
 
+def _keep_local_settings(config, path):
+    try:
+        with open(os.path.join(DATA_DIR, "config.json"), encoding="utf-8") as file:
+            current = json.load(file)
+    except (OSError, ValueError):
+        current = {}
+    for key in LOCAL_SETTINGS:
+        config.pop(key, None)
+        if key in current:
+            config[key] = current[key]
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(config, file, indent=2)
+
+
 def apply_staged():
     """Swap in a staged backup, before the app reads its files. Returns True when one was restored.
 
@@ -171,15 +192,18 @@ def apply_staged():
     if not os.path.isfile(staged):
         return False
     try:
-        read_manifest(staged)
+        manifest = read_manifest(staged)
         os.makedirs(fresh)
         with zipfile.ZipFile(staged) as archive:
             for entry in archive.infolist():
                 if not entry.is_dir() and _wanted(entry.filename):
                     archive.extract(entry, fresh)
         with open(os.path.join(fresh, "config.json"), encoding="utf-8") as file:
-            if not isinstance(json.load(file), dict):
-                raise ValueError("The backup's config.json can't be read.")
+            config = json.load(file)
+        if not isinstance(config, dict):
+            raise ValueError("The backup's config.json can't be read.")
+        if manifest.get("platform", "docker") != _platform():
+            _keep_local_settings(config, os.path.join(fresh, "config.json"))
         os.makedirs(old)
         _move_all(DATA_DIR, old)
         try:

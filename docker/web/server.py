@@ -383,7 +383,7 @@ class Handler(BaseHTTPRequestHandler):
                 payload = {}
         except Exception:
             return self._send_json(400, {"ok": False, "error": "Invalid JSON"})
-        if command == "twitch_import":
+        if command in ("twitch_import", "backup_restore"):
             payload.pop("path", None)  # the web page uploads the zip; it never names files in the container
         if command == "update_settings":
             payload = {key: value for key, value in payload.items() if key not in BLOCKED_SETTINGS}

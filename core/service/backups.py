@@ -49,7 +49,7 @@ class BackupsMixin:
         return self.backup_list()
 
     def backup_restore(self, payload):
-        """Restore a backup from the folder ("name") or an uploaded one ("zip_b64"), then restart."""
+        """Restore a backup from the folder ("name"), a file ("path", Windows app) or an upload ("zip_b64"), then restart."""
         payload = payload or {}
         if not self.restart:
             return {"ok": False, "error": "Restoring isn't available here."}
@@ -60,6 +60,8 @@ class BackupsMixin:
                 with os.fdopen(handle, "wb") as file:
                     file.write(base64.b64decode(payload["zip_b64"], validate=True))
                 path = upload
+            elif payload.get("path"):
+                path = str(payload["path"])
             else:
                 path = backup.path_of(payload.get("name"))
                 if not path:
