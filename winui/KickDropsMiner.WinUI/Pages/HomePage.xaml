@@ -5,206 +5,107 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:controls="using:KickDropsMiner_WinUI.Controls"
     xmlns:models="using:KickDropsMiner_WinUI.Models"
     mc:Ignorable="d">
 
     <Page.Resources>
-        <!-- Kick drop on "Now watching" -->
-        <DataTemplate x:Key="KickWatchTemplate">
-            <Border
-                Padding="14,12"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="8">
-                <Grid RowSpacing="4">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+        <!-- One stream being watched: the site and what it's set to, the channel, what it's doing, and Skip -->
+        <DataTemplate x:Key="NowTemplate" x:DataType="models:NowCard">
+            <Border Padding="14,10,14,12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8">
+                <StackPanel Spacing="3">
+                    <Grid ColumnSpacing="8" MinHeight="30">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid VerticalAlignment="Center">
+                            <Border Padding="5,0" CornerRadius="3" Background="#53FC18" VerticalAlignment="Center" Visibility="{x:Bind Info.KickVisibility, Mode=OneWay}">
+                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="Black" Text="Kick" />
+                            </Border>
+                            <Border Padding="5,0" CornerRadius="3" Background="#9146FF" VerticalAlignment="Center" Visibility="{x:Bind Info.TwitchVisibility, Mode=OneWay}">
+                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
+                            </Border>
+                        </Grid>
+                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Info.Goal, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                        <ProgressRing Grid.Column="2" Width="16" Height="16" IsActive="{x:Bind Info.Busy, Mode=OneWay}" Foreground="{x:Bind Info.Accent, Mode=OneWay}" Visibility="{x:Bind Info.BusyVisibility, Mode=OneWay}" />
+                        <Button Grid.Column="3" Padding="7,5" Click="Skip_Click" Tag="{x:Bind}" Visibility="{x:Bind Info.SkipVisibility, Mode=OneWay}"
+                                ToolTipService.ToolTip="Skip this channel" AutomationProperties.Name="{x:Bind Info.SkipName, Mode=OneWay}">
+                            <FontIcon FontSize="13" Glyph="&#xE893;" />
+                        </Button>
+                    </Grid>
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Ellipse Width="9" Height="9" VerticalAlignment="Center" Fill="{Binding AccentBrush}" Loaded="PulseDot_Loaded" />
-                        <Border Grid.Column="1" Padding="5,0" CornerRadius="3" Background="#53FC18" VerticalAlignment="Center">
-                            <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="Black" Text="Kick" />
-                        </Border>
-                        <TextBlock Grid.Column="2" FontSize="15" FontWeight="SemiBold" Text="{Binding Creator}" TextTrimming="CharacterEllipsis" />
-                        <Border Grid.Column="3" Padding="8,2" VerticalAlignment="Center" BorderBrush="{Binding AccentBrush}" BorderThickness="1" CornerRadius="10">
-                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{Binding AccentBrush}" Text="{Binding PillText}" />
+                        <TextBlock FontSize="15" FontWeight="SemiBold" Text="{x:Bind Info.Name, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                        <Border Grid.Column="1" Padding="6,0" CornerRadius="8" BorderThickness="1" BorderBrush="{x:Bind Info.Accent, Mode=OneWay}" VerticalAlignment="Center"
+                                Visibility="{x:Bind Info.AutoVisibility, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Info.AutoTip, Mode=OneWay}">
+                            <TextBlock FontSize="11" Foreground="{x:Bind Info.Accent, Mode=OneWay}" Text="Auto" />
                         </Border>
                     </Grid>
-                    <TextBlock Grid.Row="1" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding CardSubtitle}" TextTrimming="CharacterEllipsis" />
-                    <ProgressBar Grid.Row="2" Margin="0,4,0,0" Foreground="{Binding AccentBrush}" Maximum="100" Visibility="{Binding TargetVisibility}" Value="{Binding ProgressPercent}" />
-                    <ItemsControl Grid.Row="2" Margin="0,4,0,0" ItemsSource="{Binding Cases}" Visibility="{Binding CasesVisibility}">
+                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Info.Detail, Mode=OneWay}" TextTrimming="CharacterEllipsis"
+                               ToolTipService.ToolTip="{x:Bind Info.Detail, Mode=OneWay}" Visibility="{x:Bind Info.DetailVisibility, Mode=OneWay}" />
+                    <ItemsControl ItemsSource="{x:Bind Info.Cases, Mode=OneWay}" Visibility="{x:Bind Info.CasesVisibility, Mode=OneWay}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid Margin="0,3" ColumnSpacing="10">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" MinWidth="130" />
                                         <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock FontSize="12" FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Grid.Column="1" HorizontalAlignment="Right" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding MinutesText}" />
+                                    <TextBlock Grid.Column="1" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding MinutesText}" />
                                     <ProgressBar Grid.ColumnSpan="2" Margin="0,20,0,0" Foreground="{Binding Accent}" Maximum="100" Value="{Binding ProgressPercent}" />
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Grid.Row="3" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding TimeText}" Visibility="{Binding SingleVisibility}" />
-                </Grid>
-            </Border>
-        </DataTemplate>
-
-        <!-- Twitch channel on "Now watching", or "Starting…" while the drop channel is found -->
-        <DataTemplate x:Key="TwitchWatchTemplate" x:DataType="models:TwitchWatchCard">
-            <Border
-                Padding="14,12"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="8">
-                <Grid RowSpacing="4">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Grid VerticalAlignment="Center">
-                            <Ellipse Width="9" Height="9" Fill="{x:Bind TwitchBrush}" Visibility="{x:Bind DotVisibility}" Loaded="PulseDot_Loaded" />
-                            <ProgressRing Width="14" Height="14" IsActive="{x:Bind Starting}" Foreground="{x:Bind TwitchBrush}" Visibility="{x:Bind RingVisibility}" />
-                        </Grid>
-                        <Border Grid.Column="1" Padding="5,0" CornerRadius="3" Background="#9146FF" VerticalAlignment="Center">
-                            <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
-                        </Border>
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
-                            <Border Padding="6,0" CornerRadius="8" BorderThickness="1" BorderBrush="{x:Bind TwitchBrush}" VerticalAlignment="Center"
-                                    Visibility="{x:Bind AutoVisibility}" ToolTipService.ToolTip="{x:Bind AutoTip}">
-                                <TextBlock FontSize="11" Foreground="{x:Bind TwitchBrush}" Text="Auto" />
-                            </Border>
-                        </StackPanel>
-                        <Border Grid.Column="3" Padding="8,2" VerticalAlignment="Center" BorderBrush="{x:Bind TwitchBrush}" BorderThickness="1" CornerRadius="10">
-                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{x:Bind TwitchBrush}" Text="{x:Bind PillText}" />
-                        </Border>
-                    </Grid>
-                    <TextBlock Grid.Row="1" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Subtitle}" TextTrimming="CharacterEllipsis" />
-                    <ProgressBar Grid.Row="2" Margin="0,4,0,0" Foreground="{x:Bind TwitchBrush}" Maximum="100" Value="{x:Bind Percent}" Visibility="{x:Bind BarVisibility}" />
-                    <TextBlock Grid.Row="3" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind TimeText}" Visibility="{x:Bind BarVisibility}" />
-                </Grid>
-            </Border>
-        </DataTemplate>
-
-        <models:WatchCardSelector x:Key="WatchSelector" Kick="{StaticResource KickWatchTemplate}" Twitch="{StaticResource TwitchWatchTemplate}" />
-
-        <DataTemplate x:Key="EarningTemplate">
-            <Border Padding="12,10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
-                <StackPanel Spacing="2">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Border Padding="5,0" CornerRadius="3" Background="#9146FF" VerticalAlignment="Center" Visibility="{Binding ChipVisibility}">
-                            <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
-                        </Border>
-                        <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" />
+                    <ProgressBar Margin="0,4,0,2" Foreground="{x:Bind Info.Accent, Mode=OneWay}" Maximum="100" Value="{x:Bind Info.BarValue, Mode=OneWay}" Visibility="{x:Bind Info.BarVisibility, Mode=OneWay}" />
+                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Info.TimeText, Mode=OneWay}" TextTrimming="CharacterEllipsis" Visibility="{x:Bind Info.TimeVisibility, Mode=OneWay}" />
                 </StackPanel>
             </Border>
         </DataTemplate>
 
-        <!-- A row of the Kick queue: order and arrows, the drop, its status, edit (Add link only) and remove -->
+        <!-- A row of the Kick queue: its number, the drop and what it's doing, and the buttons -->
         <DataTemplate x:Key="KickRowTemplate">
-            <Grid Padding="12,10" ColumnSpacing="10">
+            <Grid Padding="14,10,8,10" ColumnSpacing="6" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="84" />
+                    <ColumnDefinition Width="18" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" Spacing="0" VerticalAlignment="Top" Visibility="{Binding OrderVisibility}">
-                    <Border Width="24" Height="24" CornerRadius="12" Margin="0,0,2,0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Text="{Binding OrderText}" />
-                    </Border>
-                    <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="MoveUp_Click" Tag="{Binding Id}" ToolTipService.ToolTip="Move up">
-                        <FontIcon FontSize="12" Glyph="&#xE70E;" />
-                    </Button>
-                    <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="MoveDown_Click" Tag="{Binding Id}" ToolTipService.ToolTip="Move down">
-                        <FontIcon FontSize="12" Glyph="&#xE70D;" />
-                    </Button>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding OrderText}" />
+                <StackPanel Grid.Column="1" Spacing="2" ToolTipService.ToolTip="{Binding RewardsTip}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Ellipse Width="8" Height="8" Margin="0,2,7,0" VerticalAlignment="Center" Fill="{Binding AccentBrush}" Visibility="{Binding WatchingVisibility}" />
+                        <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding DisplayTitle}" TextWrapping="WrapWholeWords" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding QueueMeta}" TextWrapping="WrapWholeWords" />
+                    <ProgressBar Margin="0,4,0,2" Foreground="{Binding AccentBrush}" Maximum="100" Value="{Binding ProgressPercent}" Visibility="{Binding QueueBarVisibility}" />
+                    <TextBlock FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Text="{Binding StartsNote}" Visibility="{Binding StartsVisibility}" TextWrapping="WrapWholeWords" />
+                    <TextBlock FontSize="12" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Text="{Binding FinishNote}" TextWrapping="WrapWholeWords" Visibility="{Binding WarningVisibility}" />
+                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding KickCountedText}" Visibility="{Binding KickCountedVisibility}" />
                 </StackPanel>
-                <Grid Grid.Column="1" ColumnSpacing="10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="40" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Border Width="40" Height="40" VerticalAlignment="Top" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                        <Grid>
-                            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding GameLetter}" Visibility="{Binding GameLetterVisibility}" />
-                            <Image Source="{Binding GameImageSource}" Stretch="UniformToFill" Visibility="{Binding GameImageVisibility}" />
-                        </Grid>
-                    </Border>
-                    <StackPanel Grid.Column="1" Spacing="2">
-                        <TextBlock FontWeight="SemiBold" Text="{Binding DisplayTitle}" TextWrapping="WrapWholeWords" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding DisplaySubtitle}" TextTrimming="CharacterEllipsis" />
-                        <ItemsRepeater Margin="0,4,0,0" ItemsSource="{Binding RewardLines}" Visibility="{Binding RewardLinesVisibility}">
-                            <ItemsRepeater.Layout>
-                                <UniformGridLayout MaximumRowsOrColumns="3" MinItemWidth="140" MinColumnSpacing="6" MinRowSpacing="6" ItemsStretch="Fill" />
-                            </ItemsRepeater.Layout>
-                            <ItemsRepeater.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Padding="8,6" CornerRadius="8" BorderThickness="1"
-                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                                        <Grid ColumnSpacing="8">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="30" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <Border Width="30" Height="30" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                                                <Image Source="{Binding ImageSource}" Stretch="UniformToFill" Visibility="{Binding ImageVisibility}" />
-                                            </Border>
-                                            <StackPanel Grid.Column="1" Spacing="2">
-                                                <TextBlock FontSize="12" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Name}" />
-                                                <TextBlock FontSize="11.5" Opacity="{Binding ProgressOpacity}" Text="{Binding ProgressText}" />
-                                                <ProgressBar Margin="0,2,0,0" Maximum="100" Value="{Binding Percent}" />
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsRepeater.ItemTemplate>
-                        </ItemsRepeater>
-                        <ProgressBar Margin="0,4,0,0" Foreground="#53FC18" Maximum="100" Value="{Binding ProgressPercent}" Visibility="{Binding QueueBarVisibility}" />
-                        <TextBlock FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Text="{Binding StartsNote}" Visibility="{Binding StartsVisibility}" TextWrapping="WrapWholeWords" />
-                        <TextBlock FontSize="12" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Text="{Binding FinishNote}" TextWrapping="WrapWholeWords" Visibility="{Binding WarningVisibility}" />
-                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding KickCountedText}" Visibility="{Binding KickCountedVisibility}" />
-                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding QueueMeta}" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </Grid>
-                <Grid Grid.Column="2" VerticalAlignment="Top">
-                    <Border CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" />
-                    <Border CornerRadius="12" Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}" Visibility="{Binding WatchingVisibility}" />
-                    <TextBlock Margin="10,4" FontSize="12" FontWeight="SemiBold" Text="{Binding StatusLabel}" />
-                </Grid>
-                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Top">
-                    <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="EditRow_Click" Tag="{Binding Id}"
-                            ToolTipService.ToolTip="Edit" Visibility="{Binding EditVisibility}">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                    <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="EditRow_Click" Tag="{Binding Id}" ToolTipService.ToolTip="Edit" AutomationProperties.Name="Edit" Visibility="{Binding EditVisibility}">
                         <FontIcon FontSize="12" Glyph="&#xE70F;" />
                     </Button>
-                    <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="RemoveRow_Click" Tag="{Binding Id}" ToolTipService.ToolTip="Remove">
+                    <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="MoveUp_Click" Tag="{Binding Id}" ToolTipService.ToolTip="Move up" AutomationProperties.Name="Move up" IsEnabled="{Binding CanUp}" Opacity="{Binding UpOpacity}">
+                        <FontIcon FontSize="12" Glyph="&#xE70E;" />
+                    </Button>
+                    <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="MoveDown_Click" Tag="{Binding Id}" ToolTipService.ToolTip="Move down" AutomationProperties.Name="Move down" IsEnabled="{Binding CanDown}" Opacity="{Binding DownOpacity}">
+                        <FontIcon FontSize="12" Glyph="&#xE70D;" />
+                    </Button>
+                    <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="RemoveRow_Click" Tag="{Binding Id}" ToolTipService.ToolTip="Remove" AutomationProperties.Name="Remove">
                         <FontIcon FontSize="12" Glyph="&#xE711;" />
                     </Button>
                 </StackPanel>
@@ -214,66 +115,50 @@
         <!-- A row of the Twitch queue: Add link channel, campaign in order, "more" note, or Link account -->
         <DataTemplate x:Key="TwitchRowTemplate" x:DataType="models:TwitchQueueRow">
             <Grid BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
-                <Grid Padding="12,10" ColumnSpacing="10" Visibility="{x:Bind RowVisibility}">
+                <Grid Padding="14,10,8,10" ColumnSpacing="6" Visibility="{x:Bind RowVisibility}">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="84" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Visibility="{x:Bind OrderVisibility}">
-                        <Border Width="24" Height="24" CornerRadius="12" Margin="0,0,2,0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Text="{x:Bind OrderText}" />
-                        </Border>
-                        <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="TwitchUp_Click" Tag="{x:Bind Id}" Opacity="{x:Bind UpOpacity}" IsHitTestVisible="{x:Bind CanUp}" ToolTipService.ToolTip="Move up">
-                            <FontIcon FontSize="12" Glyph="&#xE70E;" />
-                        </Button>
-                        <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="TwitchDown_Click" Tag="{x:Bind Id}" Opacity="{x:Bind DownOpacity}" IsHitTestVisible="{x:Bind CanDown}" ToolTipService.ToolTip="Move down">
-                            <FontIcon FontSize="12" Glyph="&#xE70D;" />
-                        </Button>
-                    </StackPanel>
-                    <Grid Grid.Column="1" ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="40" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Border Width="40" Height="40" VerticalAlignment="Top" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                    <ColumnDefinition Width="18" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind OrderText}" Visibility="{x:Bind OrderVisibility}" />
+                    <StackPanel Grid.Column="1" Spacing="2">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <Grid>
-                                <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Letter}" Visibility="{x:Bind GameLetterVisibility}" />
-                                <Image Source="{x:Bind GameImageSource}" Stretch="UniformToFill" Visibility="{x:Bind GameImageVisibility}" />
-                            </Grid>
-                        </Border>
-                        <StackPanel Grid.Column="1" Spacing="2">
-                            <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock FontWeight="SemiBold" Text="{x:Bind Title}" TextWrapping="WrapWholeWords" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                                <Border Grid.Column="1" Padding="6,0" CornerRadius="8" BorderThickness="1" BorderBrush="{x:Bind TwitchBrush}"
-                                        HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="{x:Bind AutoVisibility}" ToolTipService.ToolTip="{x:Bind AutoTip}">
-                                    <TextBlock FontSize="11" Foreground="{x:Bind TwitchBrush}" Text="Auto" />
-                                </Border>
+                                <Ellipse Width="8" Height="8" Margin="0,2,7,0" VerticalAlignment="Center" Fill="{x:Bind TwitchBrush}" Visibility="{x:Bind ActiveVisibility}" />
+                                <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{x:Bind Title}" TextWrapping="WrapWholeWords" MaxLines="2" TextTrimming="CharacterEllipsis" />
                             </Grid>
-                            <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Subtitle}" TextTrimming="CharacterEllipsis" />
-                            <ProgressBar Margin="0,4,0,0" Foreground="{x:Bind TwitchBrush}" Maximum="100" Value="{x:Bind Percent}" Visibility="{x:Bind BarVisibility}" />
-                            <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Meta}" TextWrapping="WrapWholeWords" Visibility="{x:Bind MetaVisibility}" />
-                        </StackPanel>
-                    </Grid>
-                    <Grid Grid.Column="2" VerticalAlignment="Top" ToolTipService.ToolTip="{x:Bind StatusTip}" Visibility="{x:Bind StatusVisibility}">
-                        <Border CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" />
-                        <Border CornerRadius="12" Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}" Visibility="{x:Bind ActiveVisibility}" />
-                        <TextBlock Margin="10,4" FontSize="12" FontWeight="SemiBold" Text="{x:Bind Status}" />
-                    </Grid>
-                    <HyperlinkButton Grid.Column="2" VerticalAlignment="Top" Content="Link account" NavigateUri="{x:Bind LinkUri}" Visibility="{x:Bind LinkVisibility}" />
-                    <Button Grid.Column="3" Padding="6,4" VerticalAlignment="Top" Background="Transparent" BorderThickness="0" Click="TwitchRemove_Click"
-                            Tag="{x:Bind}" ToolTipService.ToolTip="Remove" Visibility="{x:Bind RemoveVisibility}">
+                            <Border Grid.Column="1" Padding="6,0" CornerRadius="8" BorderThickness="1" BorderBrush="{x:Bind TwitchBrush}"
+                                    VerticalAlignment="Center" Visibility="{x:Bind AutoVisibility}" ToolTipService.ToolTip="{x:Bind AutoTip}">
+                                <TextBlock FontSize="11" Foreground="{x:Bind TwitchBrush}" Text="Auto" />
+                            </Border>
+                        </Grid>
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Meta}" TextWrapping="WrapWholeWords" ToolTipService.ToolTip="{x:Bind Tip}" />
+                        <ProgressBar Margin="0,4,0,2" Foreground="{x:Bind TwitchBrush}" Maximum="100" Value="{x:Bind Percent}" Visibility="{x:Bind BarVisibility}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                        <HyperlinkButton Padding="6,2" Content="Link account" NavigateUri="{x:Bind LinkUri}" Visibility="{x:Bind LinkVisibility}" />
+                        <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="TwitchUp_Click" Tag="{x:Bind Id}" ToolTipService.ToolTip="Move up" AutomationProperties.Name="Move up" Visibility="{x:Bind OrderVisibility}" Opacity="{x:Bind UpOpacity}" IsEnabled="{x:Bind CanUp}">
+                        <FontIcon FontSize="12" Glyph="&#xE70E;" />
+                    </Button>
+                        <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="TwitchDown_Click" Tag="{x:Bind Id}" ToolTipService.ToolTip="Move down" AutomationProperties.Name="Move down" Visibility="{x:Bind OrderVisibility}" Opacity="{x:Bind DownOpacity}" IsEnabled="{x:Bind CanDown}">
+                        <FontIcon FontSize="12" Glyph="&#xE70D;" />
+                    </Button>
+                        <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="TwitchRemove_Click" Tag="{x:Bind}" ToolTipService.ToolTip="Remove" AutomationProperties.Name="Remove" Visibility="{x:Bind RemoveVisibility}">
                         <FontIcon FontSize="12" Glyph="&#xE711;" />
                     </Button>
+                    </StackPanel>
                 </Grid>
-                <StackPanel Padding="106,8,12,8" Orientation="Horizontal" Spacing="6" Visibility="{x:Bind NoteVisibility}">
-                    <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Subtitle}" />
+                <StackPanel Padding="38,8,12,8" Orientation="Horizontal" Spacing="6" Visibility="{x:Bind NoteVisibility}">
+                    <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Meta}" />
                     <HyperlinkButton Padding="0" FontSize="12" Content="{x:Bind NoteButton}" Click="TwitchShowAll_Click" />
                 </StackPanel>
             </Grid>
@@ -281,72 +166,54 @@
     </Page.Resources>
 
     <ScrollViewer>
-        <StackPanel Padding="28,24" Spacing="16">
-            <Grid ColumnSpacing="12">
+        <StackPanel Padding="28,24" Spacing="12">
+            <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel>
-                    <TextBlock FontSize="32" FontWeight="SemiBold" Text="Main Menu" />
-                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Drop queue, progress, and active creator control." />
-                </StackPanel>
-                <Button Grid.Column="1" MinWidth="120" Click="AddLink_Click" Content="Add link" />
-                <Button Grid.Column="2" MinWidth="120" Click="Refresh_Click" Content="Refresh" />
+                <TextBlock FontSize="32" FontWeight="SemiBold" Text="Main Menu" />
+                <Button x:Name="RefreshButton" Grid.Column="1" Height="32" Padding="9,0" Click="Refresh_Click" ToolTipService.ToolTip="Refresh Kick and Twitch" AutomationProperties.Name="Refresh Kick and Twitch">
+                    <FontIcon FontSize="14" Glyph="&#xE72C;" />
+                </Button>
+                <Button Grid.Column="2" MinWidth="100" Click="AddLink_Click" Content="Add link" />
+                <Button x:Name="ToggleButton" Grid.Column="3" MinWidth="110" Click="ToggleDrops_Click" Content="Start drops" />
             </Grid>
+            <TextBlock x:Name="StoppedText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind State.StoppedNote, Mode=OneWay}" TextWrapping="WrapWholeWords" />
 
-            <StackPanel Spacing="10">
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                    <Button MinWidth="130" Click="StartQueue_Click" Content="Start queue" Style="{StaticResource AccentButtonStyle}" />
-                    <Button MinWidth="130" Click="StopQueue_Click" Content="Stop queue" />
-                    <Button MinWidth="130" Click="SkipCreator_Click" Content="Skip creator"
-                            ToolTipService.ToolTip="Kick: the selected (or current) creator. Twitch: leaves the drop channel for 30 minutes." />
-                </StackPanel>
-                <!-- Kick and Twitch say the same kind of thing: who is watched and how long is left -->
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Border Padding="5,0" CornerRadius="3" Background="#53FC18" VerticalAlignment="Center">
-                        <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="Black" Text="Kick" />
-                    </Border>
-                    <TextBlock VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind State.KickStatusText, Mode=OneWay}"
-                               TextTrimming="CharacterEllipsis" MaxWidth="520" ToolTipService.ToolTip="{x:Bind State.StatusText, Mode=OneWay}" />
-                    <Border Margin="10,0,0,0" Padding="5,0" CornerRadius="3" Background="#9146FF" VerticalAlignment="Center" Visibility="{x:Bind State.HasTwitchStatus, Mode=OneWay}">
-                        <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
-                    </Border>
-                    <TextBlock VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind State.TwitchStatusText, Mode=OneWay}"
-                               TextTrimming="CharacterEllipsis" MaxWidth="520" Visibility="{x:Bind State.HasTwitchStatus, Mode=OneWay}" />
-                </StackPanel>
-            </StackPanel>
+            <controls:ColumnsPanel MinColumnWidth="110">
+                <Border Padding="14,10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" CornerRadius="8" Visibility="{x:Bind State.HasTwitch, Mode=OneWay}">
+                    <StackPanel>
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Points today" />
+                        <TextBlock x:Name="PointsNumber" FontSize="20" FontWeight="SemiBold" Text="{x:Bind State.PointsToday, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+                <Border Padding="14,10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" CornerRadius="8">
+                    <StackPanel>
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Drops today" />
+                        <TextBlock FontSize="20" FontWeight="SemiBold" Text="{x:Bind State.DropsToday, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+                <Border Padding="14,10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" CornerRadius="8">
+                    <StackPanel>
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Cases today" />
+                        <TextBlock x:Name="CasesNumber" FontSize="20" FontWeight="SemiBold" Text="{x:Bind State.CasesToday, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+            </controls:ColumnsPanel>
 
-            <StackPanel Spacing="8" Visibility="{x:Bind State.HasWatchCards, Mode=OneWay}">
-                <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Now watching" />
-                <ItemsRepeater ItemTemplate="{StaticResource WatchSelector}" ItemsSource="{x:Bind State.WatchCards, Mode=OneWay}">
-                    <ItemsRepeater.Layout>
-                        <UniformGridLayout ItemsStretch="Fill" MinColumnSpacing="10" MinItemWidth="300" MinRowSpacing="10" />
-                    </ItemsRepeater.Layout>
-                </ItemsRepeater>
-            </StackPanel>
-
-            <!-- Kick's queue runs but has no stream yet -->
-            <Border Padding="14,10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1" CornerRadius="8" Visibility="{x:Bind State.ShowWaiting, Mode=OneWay}">
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                    <ProgressRing Width="16" Height="16" IsActive="{x:Bind State.ShowWaiting, Mode=OneWay}" />
-                    <Border Padding="5,0" CornerRadius="3" Background="#53FC18" VerticalAlignment="Center">
-                        <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="Black" Text="Kick" />
-                    </Border>
-                    <TextBlock VerticalAlignment="Center" Text="{x:Bind State.StatusText, Mode=OneWay}" />
-                </StackPanel>
-            </Border>
-
-            <StackPanel Spacing="8" Visibility="{x:Bind State.HasEarning, Mode=OneWay}">
-                <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Earning points now" />
-                <ItemsRepeater ItemTemplate="{StaticResource EarningTemplate}" ItemsSource="{x:Bind State.EarningCards, Mode=OneWay}">
-                    <ItemsRepeater.Layout>
-                        <UniformGridLayout ItemsStretch="Fill" MinColumnSpacing="10" MinItemWidth="230" MinRowSpacing="10" />
-                    </ItemsRepeater.Layout>
-                </ItemsRepeater>
-            </StackPanel>
+            <ItemsControl ItemTemplate="{StaticResource NowTemplate}" ItemsSource="{x:Bind State.NowCards}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <controls:ColumnsPanel MinColumnWidth="230" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
 
             <!-- The two queues side by side; stacked when the window is narrow -->
             <Grid x:Name="Queues" ColumnSpacing="14" RowSpacing="14">
@@ -372,18 +239,23 @@
                                 <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="Black" Text="Kick" />
                             </Border>
                             <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="Queue" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="2" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="top to bottom"
-                                       ToolTipService.ToolTip="The queue watches drops in this order; a drop higher up takes over when it can run" />
                         </Grid>
-                        <ListView x:Name="DropList" ItemTemplate="{StaticResource KickRowTemplate}" ItemsSource="{x:Bind State.Drops, Mode=OneWay}"
-                                  SelectionMode="Single" ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
-                            <ListView.ItemContainerStyle>
-                                <Style TargetType="ListViewItem">
-                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                    <Setter Property="Padding" Value="0" />
-                                </Style>
-                            </ListView.ItemContainerStyle>
-                        </ListView>
+                        <ItemsRepeater ItemTemplate="{StaticResource KickRowTemplate}" ItemsSource="{x:Bind State.QueueDrops}" />
+                        <Grid Padding="14,10,8,10" ColumnSpacing="6" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Visibility="{x:Bind State.ShowCasesRow, Mode=OneWay}">
+                            <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="18" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="1" Spacing="2">
+                                <TextBlock FontWeight="SemiBold" Text="Reward cases" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind State.CasesRowText, Mode=OneWay}" TextWrapping="WrapWholeWords" />
+                            </StackPanel>
+                            <Button Grid.Column="2" Padding="6,4" VerticalAlignment="Top" Background="Transparent" BorderThickness="0" Click="StopCases_Click"
+                                    ToolTipService.ToolTip="Stop until the next Start drops" AutomationProperties.Name="Stop reward cases" Visibility="{x:Bind State.FarmingCases, Mode=OneWay}">
+                                <FontIcon FontSize="12" Glyph="&#xE711;" />
+                            </Button>
+                        </Grid>
                         <TextBlock Margin="14,14" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
                                    Text="The queue is empty. Add drops from Browse Drops, or add a link." Visibility="{x:Bind State.KickQueueEmpty, Mode=OneWay}" />
                     </StackPanel>
@@ -402,8 +274,6 @@
                                 <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
                             </Border>
                             <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="Queue" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="2" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="top to bottom"
-                                       ToolTipService.ToolTip="Twitch drops run next to Kick; the top one with a live channel is watched" />
                         </Grid>
                         <ItemsRepeater ItemTemplate="{StaticResource TwitchRowTemplate}" ItemsSource="{x:Bind State.TwitchQueueRows, Mode=OneWay}" />
                         <TextBlock Margin="14,14" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"

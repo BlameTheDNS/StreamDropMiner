@@ -47,11 +47,25 @@ public sealed class DropItem : INotifyPropertyChanged
             if (SetField(ref _order, value))
             {
                 OnPropertyChanged(nameof(OrderText));
+                OnPropertyChanged(nameof(CanUp));
+                OnPropertyChanged(nameof(UpOpacity));
+                OnPropertyChanged(nameof(CanDown));
+                OnPropertyChanged(nameof(DownOpacity));
                 OnPropertyChanged(nameof(OrderVisibility));
             }
         }
     }
 
+    private bool _isLast;
+    public bool IsLast
+    {
+        get => _isLast;
+        set { if (SetField(ref _isLast, value)) { OnPropertyChanged(nameof(CanDown)); OnPropertyChanged(nameof(DownOpacity)); } }
+    }
+    public bool CanUp => Order > 1;
+    public bool CanDown => Order > 0 && !IsLast;
+    public double UpOpacity => CanUp ? 1 : 0.3;
+    public double DownOpacity => CanDown ? 1 : 0.3;
     public string OrderText => Order > 0 ? Order.ToString() : "";
     public Microsoft.UI.Xaml.Visibility OrderVisibility =>
         Order > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
@@ -59,7 +73,7 @@ public sealed class DropItem : INotifyPropertyChanged
     public string Drop
     {
         get => _drop;
-        set { if (SetField(ref _drop, value)) { OnPropertyChanged(nameof(CardSubtitle)); OnPropertyChanged(nameof(DisplayTitle)); } }
+        set { if (SetField(ref _drop, value)) { OnPropertyChanged(nameof(DisplayTitle)); } }
     }
 
     public string Creator
@@ -103,19 +117,24 @@ public sealed class DropItem : INotifyPropertyChanged
     public string Status
     {
         get => _status;
-        set { if (SetField(ref _status, value)) { OnPropertyChanged(nameof(WatchingVisibility)); OnPropertyChanged(nameof(StatusLabel)); } }
+        set { if (SetField(ref _status, value)) { OnPropertyChanged(nameof(WatchingVisibility)); OnPropertyChanged(nameof(QueueMeta)); } }
     }
 
-    /// <summary>The queue row's last line, as on the Docker page: creator · 123h 11m / 250h · account.</summary>
+    /// <summary>The queue row's second line, as on the Docker page: game · Watching creator · 123h 11m / 250h.</summary>
     public string QueueMeta => string.Join(" · ", new[]
     {
-        Creator,
+        Game,
+        Status == "Watching" ? $"Watching {Creator}" : Status,
         TargetSeconds > 0 ? $"{FormatClock(WatchedSeconds)} / {FormatClock(TargetSeconds)}" : $"watched {FormatClock(WatchedSeconds)}",
-        Account,
+        RewardLines.Count > 0 ? $"{RewardLines.Count(r => r.Done)} of {RewardLines.Count} rewards" : "",
+        ShowAccount ? Account : "",
     }.Where(x => !string.IsNullOrEmpty(x)));
-    public Visibility QueueBarVisibility => TargetSeconds > 0 && RewardLines.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>With more than one Kick account the rows say whose drop it is.</summary>
+    public static bool ShowAccount { get; set; }
+    /// <summary>Every reward with its own progress, as the row's tooltip.</summary>
+    public string? RewardsTip => RewardLines.Count == 0 ? null : string.Join("\n", RewardLines.Select(r => $"{r.Name}: {r.ProgressText}"));
+    public Visibility QueueBarVisibility => TargetSeconds > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility EditVisibility => IsManualLink ? Visibility.Visible : Visibility.Collapsed;
-    public string StatusLabel => WontFinish ? $"{Status} · late" : Status;
     public Visibility WatchingVisibility => Status == "Watching" ? Visibility.Visible : Visibility.Collapsed;
 
     public string Url { get; set; } = "";
@@ -133,17 +152,16 @@ public sealed class DropItem : INotifyPropertyChanged
     public string Subtitle
     {
         get => _subtitle;
-        set { if (SetField(ref _subtitle, value)) OnPropertyChanged(nameof(DisplaySubtitle)); }
+        set { SetField(ref _subtitle, value); }
     }
 
-    public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? Drop : Title;
-    public string DisplaySubtitle => string.IsNullOrWhiteSpace(Title) ? Url : Subtitle;
+    /// <summary>The campaign's name ("Campaign | Game | rewards | account" is for the log), or the channel of an added link.</summary>
+    public string DisplayTitle => IsManualLink && Url.Length > 0
+        ? System.Text.RegularExpressions.Regex.Replace(Url, @"^https?://(www\.)?kick\.com/", "")
+        : string.IsNullOrWhiteSpace(Title) ? Drop.Split(" | ")[0] : Title;
 
     /// <summary>One line per reward with its own progress (empty for a drop with one reward).</summary>
     public System.Collections.ObjectModel.ObservableCollection<RewardLine> RewardLines { get; } = new();
-
-    public Microsoft.UI.Xaml.Visibility RewardLinesVisibility =>
-        RewardLines.Count > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
     public void SetRewardLines(IReadOnlyList<RewardLine> lines)
     {
@@ -156,52 +174,24 @@ public sealed class DropItem : INotifyPropertyChanged
         {
             RewardLines.Add(line);
         }
-        OnPropertyChanged(nameof(RewardLinesVisibility));
-        OnPropertyChanged(nameof(QueueBarVisibility));
+        OnPropertyChanged(nameof(RewardsTip));
+        OnPropertyChanged(nameof(QueueMeta));
     }
 
     public string AccountId { get; set; } = "";
 
     private string _game = "";
-    private string _gameImage = "";
     private string _finishNote = "";
     private bool _wontFinish;
     private int? _kickCountedMinutes;
 
-    public string Game { get => _game; set { if (SetField(ref _game, value)) OnPropertyChanged(nameof(GameLetter)); } }
-
-    /// <summary>The game's picture in front of the row; a letter when Kick has none.</summary>
-    public string GameImage
-    {
-        get => _gameImage;
-        set
-        {
-            if (SetField(ref _gameImage, value))
-            {
-                OnPropertyChanged(nameof(GameImageSource));
-                OnPropertyChanged(nameof(GameImageVisibility));
-                OnPropertyChanged(nameof(GameLetterVisibility));
-            }
-        }
-    }
-
-    public Microsoft.UI.Xaml.Media.ImageSource? GameImageSource => KickImage.Source(GameImage, 80);
-    public Visibility GameImageVisibility => string.IsNullOrWhiteSpace(GameImage) ? Visibility.Collapsed : Visibility.Visible;
-    public Visibility GameLetterVisibility => string.IsNullOrWhiteSpace(GameImage) ? Visibility.Visible : Visibility.Collapsed;
-    public string GameLetter
-    {
-        get
-        {
-            var name = string.IsNullOrWhiteSpace(Game) ? DisplayTitle : Game;
-            return string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1].ToUpperInvariant();
-        }
-    }
+    public string Game { get => _game; set { if (SetField(ref _game, value)) OnPropertyChanged(nameof(QueueMeta)); } }
 
     /// <summary>Set when the drop can't finish before its campaign ends.</summary>
     public bool WontFinish
     {
         get => _wontFinish;
-        set { if (SetField(ref _wontFinish, value)) { OnPropertyChanged(nameof(WarningVisibility)); OnPropertyChanged(nameof(NotesVisibility)); OnPropertyChanged(nameof(StatusLabel)); } }
+        set { if (SetField(ref _wontFinish, value)) { OnPropertyChanged(nameof(WarningVisibility)); OnPropertyChanged(nameof(NotesVisibility)); } }
     }
 
     public string FinishNote { get => _finishNote; set => SetField(ref _finishNote, value); }
@@ -255,13 +245,7 @@ public sealed class DropItem : INotifyPropertyChanged
     public bool IsLive
     {
         get => _isLive;
-        set
-        {
-            if (SetField(ref _isLive, value))
-            {
-                OnPropertyChanged(nameof(PillText));
-            }
-        }
+        set => SetField(ref _isLive, value);
     }
 
     /// <summary>A stream watched to fill Kick's reward cases rather than a drop.</summary>
@@ -272,40 +256,18 @@ public sealed class DropItem : INotifyPropertyChanged
         {
             if (SetField(ref _isRewardCase, value))
             {
-                OnPropertyChanged(nameof(PillText));
                 OnPropertyChanged(nameof(AccentBrush));
             }
         }
     }
-
-    // --- "Now watching" card ---
 
     public bool HasTarget => TargetSeconds > 0;
 
     /// <summary>Every open reward case for this stream's account (reward case rows only).</summary>
     public ObservableCollection<RewardCaseProgress> Cases { get; } = [];
 
-    public bool ShowCases => IsRewardCase && Cases.Count > 0;
-    public Visibility CasesVisibility => ShowCases ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility SingleVisibility => ShowCases ? Visibility.Collapsed : Visibility.Visible;
-
-    public string CardSubtitle => ShowCases
-        ? $"{Cases.Count} open reward case{(Cases.Count == 1 ? "" : "s")} · {Account}"
-        : Drop;
-
     /// <summary>Purple used for reward cases, in the current theme.</summary>
     public static Brush CaseBrush => DarkTheme ? _caseDark ??= Solid(0xAF, 0xA9, 0xEC) : _caseLight ??= Solid(0x53, 0x4A, 0xB7);
-
-    public void CasesChanged()
-    {
-        OnPropertyChanged(nameof(CardSubtitle));
-        OnPropertyChanged(nameof(ShowCases));
-        OnPropertyChanged(nameof(CasesVisibility));
-        OnPropertyChanged(nameof(SingleVisibility));
-        OnPropertyChanged(nameof(TargetVisibility));
-    }
-
-    public Visibility TargetVisibility => HasTarget && !ShowCases ? Visibility.Visible : Visibility.Collapsed;
 
     public double ProgressPercent => HasTarget ? Math.Clamp(WatchedSeconds * 100.0 / TargetSeconds, 0, 100) : 0;
 
@@ -323,11 +285,9 @@ public sealed class DropItem : INotifyPropertyChanged
         }
     }
 
-    public string PillText => IsRewardCase ? "Reward case" : IsLive ? "LIVE" : "Starting";
-
-    public Brush AccentBrush => IsRewardCase
-        ? CaseBrush
-        : DarkTheme ? _dropDark ??= Solid(0x6C, 0xCB, 0x5F) : _dropLight ??= Solid(0x0F, 0x7B, 0x0F);
+    /// <summary>Kick's green on bars and cards, in the current theme.</summary>
+    public static Brush DropBrush => DarkTheme ? _dropDark ??= Solid(0x6C, 0xCB, 0x5F) : _dropLight ??= Solid(0x0F, 0x7B, 0x0F);
+    public Brush AccentBrush => IsRewardCase ? CaseBrush : DropBrush;
 
     public void RefreshTheme() => OnPropertyChanged(nameof(AccentBrush));
 
@@ -347,7 +307,6 @@ public sealed class DropItem : INotifyPropertyChanged
     private void OnCardChanged()
     {
         OnPropertyChanged(nameof(HasTarget));
-        OnPropertyChanged(nameof(TargetVisibility));
         OnPropertyChanged(nameof(ProgressPercent));
         OnPropertyChanged(nameof(TimeText));
         OnPropertyChanged(nameof(QueueMeta));

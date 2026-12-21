@@ -230,9 +230,10 @@ class TwitchMixin:
             miner.drops_paused(not running)
         self._emit_state()
 
-    def _twitch_skip(self):
-        """Skip creator for Twitch: the names of the drop channels left."""
-        return [name for name in (m.skip_drop_channel() for m in list(getattr(self, "_twitch_miners", {}).values())) if name]
+    def _twitch_skip(self, only=""):
+        """Skip creator for Twitch, on every account or only one: the names of the drop channels left."""
+        miners = [m for login, m in list(getattr(self, "_twitch_miners", {}).items()) if not only or login.lower() == only]
+        return [name for name in (m.skip_drop_channel() for m in miners) if name]
 
     def twitch_rename_account(self, payload):
         """The name shown here; the Twitch account itself stays as it is."""

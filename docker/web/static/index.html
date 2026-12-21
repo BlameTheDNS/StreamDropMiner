@@ -37,16 +37,15 @@
     <div class="banner hidden" id="update-banner" role="status"></div>
     <!-- Main menu -->
     <section class="page" id="page-main">
-      <header class="page-head">
-        <div><h1>Main menu</h1><p class="muted">Drop queue, progress and active creator control.</p></div>
-        <div class="row"><button id="add-link-open">Add link</button><button id="sync">Sync progress</button></div>
+      <header class="page-head main-head">
+        <h1>Main menu</h1>
+        <div class="row">
+          <button class="icon-button" id="sync" title="Refresh Kick and Twitch" aria-label="Refresh Kick and Twitch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6M20 4v7h-7"/></svg></button>
+          <button id="add-link-open">Add link</button>
+          <button id="toggle-drops">Stop drops</button>
+        </div>
       </header>
-      <div class="toolbar">
-        <button class="primary" id="start">Start queue</button>
-        <button id="stop">Stop queue</button>
-        <button id="skip">Skip creator</button>
-        <span class="status muted" id="status">Ready</span>
-      </div>
+      <p class="muted small hidden" id="stopped-note"></p>
       <form class="card form-inline hidden" id="add-link">
         <input name="url" id="add-link-url" placeholder="kick.com/channel or twitch.tv/channel" required>
         <input name="minutes" type="number" min="0" value="60" title="Minutes to watch (0 = until stopped)">
@@ -55,23 +54,20 @@
         <button class="primary" type="submit">Add</button>
         <button type="button" id="add-link-close">Cancel</button>
       </form>
-      <div id="waiting" class="card waiting hidden"><span class="spinner"></span><span id="waiting-text"></span></div>
-      <h3 id="watching-title" class="hidden">Now watching</h3>
-      <div class="grid" id="watching"></div>
-      <div id="earning" class="hidden">
-        <h3>Earning points now</h3>
-        <div class="earn-strip" id="earning-cards"></div>
+      <div class="today" id="today">
+        <div class="card stat" id="today-points-card"><span class="muted">Points today</span><b id="today-points">+0</b></div>
+        <div class="card stat"><span class="muted">Drops today</span><b id="today-drops">0</b></div>
+        <div class="card stat"><span class="muted">Cases today</span><b id="today-cases">0</b></div>
       </div>
+      <div class="now" id="now"></div>
       <div class="queues" id="queues">
         <div class="card queue-col">
-          <div class="queue-head"><span class="kick-chip">Kick</span><span>Queue</span>
-            <span class="muted small" title="The queue watches drops in this order; a drop higher up takes over when it can run">top to bottom</span></div>
+          <div class="queue-head"><span class="kick-chip">Kick</span><span>Queue</span></div>
           <div id="queue"></div>
           <p class="empty muted" id="queue-empty">The queue is empty. Add drops from Browse drops, or add a link.</p>
         </div>
         <div class="card queue-col" id="twitch-col">
-          <div class="queue-head"><span class="twitch-chip">Twitch</span><span>Queue</span>
-            <span class="muted small" title="Twitch drops run next to Kick; the top one with a live channel is watched">top to bottom</span></div>
+          <div class="queue-head"><span class="twitch-chip">Twitch</span><span>Queue</span></div>
           <div id="twitch-queue"></div>
           <p class="empty muted hidden" id="twitch-queue-empty">No Twitch drops to farm right now. Add one on Browse drops.</p>
         </div>

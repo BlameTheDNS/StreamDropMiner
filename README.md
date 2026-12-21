@@ -89,7 +89,7 @@ Your email, password and 2FA code are never saved. Only Kick's login cookie is k
 
 1. Download `StreamDropMiner_vX.Y.Z_Setup.exe` from the [latest release](https://github.com/BlameTheDNS/StreamDropMiner/releases/latest).
 2. Run it. Google Chrome must be installed; Python is not needed.
-3. Add your Kick account under **Accounts**, add drops under **Browse drops** and press **Start queue**.
+3. Add your Kick account under **Accounts**, add drops under **Browse drops** and press **Start drops**.
 
 Your data lives in `%LOCALAPPDATA%\KickDropsMiner`.
 

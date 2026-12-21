@@ -126,8 +126,14 @@ class QueueMixin:
             return {"ok": True, **self.state()}
 
     def skip_creator(self, payload=None):
-        """Skip the Kick creator being watched and the Twitch drop channel(s)."""
+        """Skip the Kick creator being watched and the Twitch drop channel(s); or only one of them:
+        {"item_id"} for a Kick stream, {"twitch_account"} for that account's drop channel."""
         payload = payload or {}
+        login = str(payload.get("twitch_account") or "").lower()
+        if login:
+            if not self._twitch_skip(login):
+                return {"ok": False, "error": "No Twitch drop channel to skip"}
+            return {"ok": True, **self.state()}
         skipped = [] if payload.get("item_id") else self._twitch_skip()
         result = self._skip_kick_creator(payload)
         if not result.get("ok") and skipped:
@@ -150,7 +156,10 @@ class QueueMixin:
                 self._emit_state()
                 return {"ok": True, **self.state()}
         with self._lock:
-            idx = self._find_item_index(payload.get("item_id")) if payload.get("item_id") in self.workers else None
+            wanted = payload.get("item_id")
+            if wanted and wanted not in self.workers and wanted != self.queue_current_item_id:
+                return {"ok": False, "error": "That channel isn't being watched any more"}
+            idx = self._find_item_index(wanted) if wanted in self.workers else None
             if idx is None:
                 idx = self._find_item_index(self.queue_current_item_id)
             if idx is None and self.workers:

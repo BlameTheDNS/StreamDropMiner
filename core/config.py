@@ -204,7 +204,7 @@ class Config:
         ids_added = [_fill_item(item) for item in self.items]
         for name, (default, read) in SETTINGS.items():
             setattr(self, name, read(data[name]) if name in data else _fresh(default))
-        if "twitch_games" not in data:  # until 3.1.2 one list counted for both sites
+        if "twitch_games" not in data:  # until 3.2.0 one list counted for both sites
             self.twitch_games = list(self.auto_add_games)
         self._settle()
         self._tidy_accounts()

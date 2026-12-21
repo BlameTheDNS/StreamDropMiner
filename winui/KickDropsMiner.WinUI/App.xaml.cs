@@ -119,14 +119,14 @@ public partial class App : Application
         {
             _tray = new TrayIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"), "StreamDrop Miner")
             {
-                IsQueueRunning = () => AppServices.State.QueueRunning
+                IsQueueRunning = () => AppServices.State.DropsRunning
             };
             _tray.OpenRequested += ShowMainWindow;
             _tray.ExitRequested += ExitApplication;
             _tray.CheckUpdatesRequested += () => _ = _window?.CheckForUpdatesAsync(userRequested: true);
             _tray.ToggleQueueRequested += async () =>
             {
-                var command = AppServices.State.QueueRunning ? "stop_queue" : "start_queue";
+                var command = AppServices.State.DropsRunning ? "stop_queue" : "start_queue";
                 var result = await AppServices.Bridge.SendCommandAsync(command);
                 if (result.HasValue)
                 {

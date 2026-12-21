@@ -145,7 +145,7 @@ internal sealed class TrayIcon : IDisposable
         {
             var running = IsQueueRunning?.Invoke() ?? false;
             AppendMenu(menu, MfString, CmdOpen, "Open StreamDrop Miner");
-            AppendMenu(menu, MfString, CmdToggleQueue, running ? "Stop queue" : "Start queue");
+            AppendMenu(menu, MfString, CmdToggleQueue, running ? "Stop drops" : "Start drops");
             AppendMenu(menu, MfString, CmdCheckUpdates, "Check for updates");
             AppendMenu(menu, MfSeparator, 0, null);
             AppendMenu(menu, MfString, CmdExit, "Exit");
