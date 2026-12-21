@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import base64
 import gzip
+import ipaddress
 import json
 import re
 import secrets
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -91,6 +93,23 @@ class TwitchError(Exception):
 
 class SignInNeeded(TwitchError):
     """The saved sign-in doesn't work any more."""
+
+
+class Blocked(TwitchError):
+    """This network blocks the address Twitch counts watch time on (an ad blocker does that)."""
+
+    def __init__(self, host):
+        super().__init__(f"Your network blocks {host}, so Twitch doesn't count your watch time.")
+        self.host = host
+
+
+def is_blocked(host):
+    """True when the name has no address here, or one that leads nowhere (0.0.0.0), as DNS blockers answer."""
+    try:
+        found = {entry[4][0] for entry in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+    except OSError:
+        return True
+    return not any(ipaddress.ip_address(address.split("%")[0]).is_global for address in found)
 
 
 def new_device_id():
@@ -709,6 +728,15 @@ class TwitchClient:
             properties["game"], properties["game_id"] = game, game_id
         payload = json.dumps([{"event": "minute-watched", "properties": properties}], separators=(",", ":"))
         data = urllib.parse.urlencode({"data": base64.b64encode(payload.encode()).decode()}).encode()
-        status, _ = http("POST", self.spade_url(), data, {"User-Agent": UA_WEB,
-                                                          "Content-Type": "application/x-www-form-urlencoded"})
-        return status == 204
+        url = self.spade_url()
+        try:
+            status, _ = http("POST", url, data, {"User-Agent": UA_WEB, "Content-Type": "application/x-www-form-urlencoded"})
+        except TwitchError:
+            # the stream itself just came through, so it isn't the whole connection that's down
+            host = urllib.parse.urlsplit(url).hostname or ""
+            if is_blocked(host):
+                raise Blocked(host) from None
+            raise
+        if status != 204:
+            raise TwitchError(f"Twitch refused the watch time ({status})")
+        return True

@@ -102,6 +102,7 @@ class TwitchMixin:
                 "platform": "twitch",
                 "state": state, "error": status.get("error", ""), "channels": status.get("channels", 0),
                 "online": status.get("online", 0), "watching": status.get("watching", []),
+                "blocked": getattr(miner, "blocked", "") if miner else "",
             })
         return rows
 

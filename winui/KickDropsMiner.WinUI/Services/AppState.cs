@@ -66,6 +66,9 @@ public sealed class AppState : INotifyPropertyChanged
     public List<string> TwitchDropOrder { get; private set; } = [];
     /// <summary>Channels watched for points before the others, in this order.</summary>
     public List<string> TwitchFavourites { get; private set; } = [];
+    private string _twitchBlocked = "";
+    /// <summary>Why Twitch doesn't count watch time from this network; "" when it does.</summary>
+    public string TwitchBlocked { get => _twitchBlocked; private set => SetField(ref _twitchBlocked, value); }
     private List<JsonElement> _twitchManual = [];
     private readonly HashSet<string> _twitchSearching = [];
     public bool NotifyKick { get; private set; } = true;
@@ -659,6 +662,7 @@ public sealed class AppState : INotifyPropertyChanged
         var incoming = accounts.EnumerateArray().ToList();
         _twitchAccounts.RemoveAll(a => incoming.All(d => ReadString(d, "id") != a.Id));
         _twitchLive.Clear();
+        TwitchBlocked = incoming.Select(d => ReadString(d, "blocked")).FirstOrDefault(b => b.Length > 0) ?? "";
         foreach (var data in incoming)
         {
             var id = ReadString(data, "id");

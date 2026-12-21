@@ -64,7 +64,13 @@ public sealed partial class PointsPage : Page
         FilterBox.ItemsSource = FilterLabels.ToList();
         _filling = false;
         AppServices.State.PageEvent += State_PageEvent;
-        Unloaded += (_, _) => AppServices.State.PageEvent -= State_PageEvent;
+        AppServices.State.PropertyChanged += State_PropertyChanged;
+        Unloaded += (_, _) =>
+        {
+            AppServices.State.PageEvent -= State_PageEvent;
+            AppServices.State.PropertyChanged -= State_PropertyChanged;
+        };
+        ShowBlocked();
         // the theme is only known once the page is on screen
         Loaded += (_, _) =>
         {
@@ -83,6 +89,21 @@ public sealed partial class PointsPage : Page
         ShowTab(_lastTab);
         _ = LoadOverviewAsync();
         _ = LoadPredictionsAsync();
+    }
+
+    private void State_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AppState.TwitchBlocked))
+        {
+            DispatcherQueue.TryEnqueue(ShowBlocked);
+        }
+    }
+
+    private void ShowBlocked()
+    {
+        BlockedBar.Message = AppServices.State.TwitchBlocked;
+        BlockedBar.IsOpen = BlockedBar.Message.Length > 0;
+        BlockedBar.Visibility = BlockedBar.IsOpen ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void State_PageEvent(string type, JsonElement data)

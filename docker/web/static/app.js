@@ -207,6 +207,9 @@ document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click"
 function applyState(next) {
   state = { ...state, ...next };
   followQueue();
+  const blocked = (state.twitch_accounts || []).map((a) => a.blocked).find(Boolean) || "";
+  $("points-blocked").textContent = blocked;
+  $("points-blocked").classList.toggle("hidden", !blocked);
   const noAccount = !(state.accounts || []).length;
   $("sync").disabled = noAccount;
   $("sync").title = noAccount ? "Add a Kick account first" : "Read drop progress from Kick";

@@ -492,6 +492,33 @@ class WatchingTests(unittest.TestCase):
         with mock.patch.object(tw, "http", http), self.assertRaises(tw.TwitchError):
             client.watch_segments("https://x.test/list", [])
 
+    def test_a_blocked_address_is_named(self):
+        tw, client, _, _ = self.client()
+        client._spade_url = ("https://spade.twitch.tv/track", time.time())
+
+        def refused(*_args, **_kwargs):
+            raise tw.TwitchError("connection refused")
+
+        answer = lambda ip: lambda *a, **k: [(2, 1, 6, "", (ip, 443))]
+        with mock.patch.object(tw, "http", refused):
+            for ip in ("0.0.0.0", "192.168.2.5"):
+                with mock.patch.object(tw.socket, "getaddrinfo", answer(ip)), self.assertRaises(tw.Blocked) as caught:
+                    client.minute_watched("1", "x", "b")
+                self.assertEqual("Your network blocks spade.twitch.tv, so Twitch doesn't count your watch time.", str(caught.exception))
+            with mock.patch.object(tw.socket, "getaddrinfo", side_effect=OSError("no name")), self.assertRaises(tw.Blocked):
+                client.minute_watched("1", "x", "b")
+            # a real address that doesn't answer is Twitch's trouble, not a blocker
+            with mock.patch.object(tw.socket, "getaddrinfo", answer("52.10.20.30")), self.assertRaises(tw.TwitchError) as caught:
+                client.minute_watched("1", "x", "b")
+            self.assertNotIsInstance(caught.exception, tw.Blocked)
+
+    def test_blocked_is_logged_once_and_clears(self):
+        miner, out = make_miner()
+        for why in ("Your network blocks x", "Your network blocks x", "", ""):
+            miner._set_blocked(why)
+        self.assertEqual(2, len(out["logs"]))
+        self.assertIn("reaches Twitch again", out["logs"][-1])
+
     def test_watching_without_points_is_said_once(self):
         miner, out = make_miner()
         c = miner.channels["10"]

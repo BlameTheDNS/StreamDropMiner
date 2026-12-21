@@ -41,6 +41,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -53,13 +54,14 @@
             <Button Grid.Column="1" MinWidth="100" VerticalAlignment="Top" Click="Refresh_Click" Content="Refresh" />
         </Grid>
 
-        <SelectorBar x:Name="TabsBar" Grid.Row="1" SelectionChanged="Tabs_SelectionChanged">
+        <InfoBar x:Name="BlockedBar" Grid.Row="1" IsClosable="False" IsOpen="False" Severity="Warning" />
+        <SelectorBar x:Name="TabsBar" Grid.Row="2" SelectionChanged="Tabs_SelectionChanged">
             <SelectorBarItem Text="Channels" Tag="channels" IsSelected="True" />
             <SelectorBarItem Text="History" Tag="history" />
             <SelectorBarItem Text="Predictions" Tag="predictions" />
         </SelectorBar>
 
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="3">
             <!-- Channels: totals, the chart and one row per channel -->
             <Grid x:Name="ChannelsPanel" RowSpacing="14">
                 <Grid.RowDefinitions>

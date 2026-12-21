@@ -273,6 +273,7 @@ class TwitchMiner:
         self.watching = []
         self.client = None
         self._topics_version = 0
+        self.blocked = ""  # why watch time can't reach Twitch from this network, for the log and the pages
         self._live = None  # the live connection for your points: True, False (said so in the log) or None
         self._points_checked_at = time.monotonic()
         self._sockets = []
@@ -1396,6 +1397,7 @@ class TwitchMiner:
                 try:
                     if self._watch_once(c):
                         c.fails = 0
+                        self._set_blocked("")
                         c.watched += WATCH_SECONDS
                         self._count_unpaid(c)
                         if c.login.lower() in self._manual and self.on_manual:
@@ -1407,6 +1409,8 @@ class TwitchMiner:
                         self._set_state("sign_in", str(exc))
                         self._log(f"[{self.login}] {exc}")
                         return
+                except tw.Blocked as exc:
+                    self._set_blocked(str(exc))
                 except Exception as exc:
                     c.playlist = ""  # a new token and playlist next round
                     c.fails += 1
@@ -1419,6 +1423,16 @@ class TwitchMiner:
                 pass  # the next watch round signs in again, or says it can't
             self._check_drop_stuck()
             self._sleep(WATCH_SECONDS - (time.monotonic() - started))
+
+    def _set_blocked(self, why):
+        if why == self.blocked:
+            return
+        self.blocked = why
+        self._log(f"⚠️ [{self.login}] {why}" if why else f"[{self.login}] Watch time reaches Twitch again.")
+        try:
+            self.on_status()
+        except Exception:
+            pass
 
     def _count_unpaid(self, c):
         """Watching without earning means Twitch isn't counting it: that belongs in the log, not hidden."""
