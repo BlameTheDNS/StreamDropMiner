@@ -6,6 +6,7 @@ using KickDropsMiner_WinUI.Models;
 using KickDropsMiner_WinUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.UI;
@@ -144,10 +145,12 @@ public sealed partial class PointsPage : Page
         {
             return;
         }
+        // channels that were open stay open (with their rewards) when the list refreshes
+        var wasOpen = _channels.Where(c => c.IsOpen).ToDictionary(c => $"{c.Account}|{c.Channel}", c => c.Rewards);
         _channels.Clear();
         foreach (var row in channels.EnumerateArray())
         {
-            _channels.Add(new PointsChannel
+            var item = new PointsChannel
             {
                 Channel = Str(row, "channel"),
                 Account = Str(row, "account"),
@@ -156,7 +159,14 @@ public sealed partial class PointsPage : Page
                 Today = Num(row, "today"),
                 Streak = row.TryGetProperty("streak", out var s) && s.ValueKind == JsonValueKind.True,
                 LastSeen = DateTimeOffset.FromUnixTimeMilliseconds(Num(row, "last_seen")),
-            });
+            };
+            item.AlertCount = CountAlerts(item);
+            if (wasOpen.TryGetValue($"{item.Account}|{item.Channel}", out var rewards))
+            {
+                item.IsOpen = true;
+                item.Rewards = rewards;
+            }
+            _channels.Add(item);
         }
         var culture = CultureInfo.CurrentCulture;
         var total = Num(data, "total");
@@ -243,17 +253,136 @@ public sealed partial class PointsPage : Page
             : "No channel matches. Try another account or clear the search.";
     }
 
-    private void Channel_Click(object sender, ItemClickEventArgs e)
+    // A click on a channel opens what it sells for its points (and closes it again).
+    private void Channel_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
     {
-        if (e.ClickedItem is PointsChannel channel)
+        if ((sender as FrameworkElement)?.DataContext is not PointsChannel channel)
         {
-            _filling = true;
-            HistorySearch.Text = "";
-            FillHistoryChannels();
-            HistoryChannel.SelectedItem = Key(channel);
-            _filling = false;
-            ShowTab("history");
+            return;
         }
+        channel.IsOpen = !channel.IsOpen;
+        if (channel.IsOpen)
+        {
+            _ = LoadRewardsAsync(channel);
+        }
+    }
+
+    private async Task LoadRewardsAsync(PointsChannel channel)
+    {
+        channel.Rewards = RewardsPanel(channel, null, "Loading rewards…");
+        var result = await AppServices.Bridge.SendCommandAsync("twitch_rewards", new { account = channel.Account, channel = channel.Channel });
+        if (result is not { } data || !data.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True)
+        {
+            var error = result is { } r && r.TryGetProperty("error", out var err) ? err.GetString() : null;
+            channel.Rewards = RewardsPanel(channel, null, error ?? "Couldn't load the rewards.");
+            return;
+        }
+        channel.Rewards = RewardsPanel(channel, data, null);
+    }
+
+    private static readonly Brush TwitchPurple = new SolidColorBrush(Color.FromArgb(255, 0x91, 0x46, 0xFF));
+
+    // The rewards a channel sells: each with a bar to its price and a bell for "tell me when I have enough".
+    private UIElement RewardsPanel(PointsChannel channel, JsonElement? data, string? message)
+    {
+        var panel = new StackPanel { Spacing = 0 };
+        var head = new Grid { ColumnSpacing = 12 };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var muted = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        var rewards = data is { } d && d.TryGetProperty("rewards", out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().ToList() : [];
+        var enabled = data is not { } e1 || !e1.TryGetProperty("enabled", out var en) || en.ValueKind != JsonValueKind.False;
+        message ??= !enabled ? "This channel has channel points switched off." : rewards.Count == 0 ? "This channel sells nothing for points right now." : null;
+        if (message is not null)
+        {
+            head.Children.Add(new TextBlock { Text = message, Foreground = muted, FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+        }
+        var history = new HyperlinkButton { Content = "Points history", Padding = new Thickness(4, 2, 4, 2) };
+        history.Click += (_, _) => ShowHistory(channel);
+        Grid.SetColumn(history, 1);
+        head.Children.Add(history);
+        panel.Children.Add(head);
+        var balance = data is { } d2 && d2.TryGetProperty("balance", out var b) && b.ValueKind == JsonValueKind.Number ? b.GetInt64() : channel.Points;
+        var culture = CultureInfo.CurrentCulture;
+        foreach (var r in rewards)
+        {
+            var id = Str(r, "id");
+            var cost = Num(r, "cost");
+            var title = Str(r, "title");
+            var available = !r.TryGetProperty("available", out var av) || av.ValueKind != JsonValueKind.False;
+            var enough = balance >= cost;
+            var key = $"{channel.Account}|{channel.Channel}|{id}";
+            var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(0, 8, 0, 8), BorderThickness = new Thickness(0, 1, 0, 0),
+                                 BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], Opacity = available ? 1 : 0.6 };
+            foreach (var w in new[] { new GridLength(30), new GridLength(1, GridUnitType.Star), new GridLength(140), new GridLength(80), new GridLength(40) })
+            {
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+            }
+            var image = Str(r, "image");
+            UIElement icon = image.Length > 0
+                ? new Image { Width = 28, Height = 28, Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(image)) }
+                : new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Color.FromArgb(40, 0x91, 0x46, 0xFF)),
+                               Child = new TextBlock { Text = "★", Foreground = TwitchPurple, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            row.Children.Add(icon);
+            var body = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var tags = new[] { ("paused", "paused"), ("sold_out", "sold out"), ("sub_only", "subs only") }
+                .Where(t => r.TryGetProperty(t.Item1, out var v) && v.ValueKind == JsonValueKind.True).Select(t => t.Item2);
+            body.Children.Add(new TextBlock { Text = string.Join("  ·  ", new[] { title }.Concat(tags)), TextWrapping = TextWrapping.WrapWholeWords });
+            var sub = new TextBlock { FontSize = 12, Foreground = muted };
+            body.Children.Add(sub);
+            Grid.SetColumn(body, 1);
+            row.Children.Add(body);
+            var bar = new ProgressBar { Maximum = 100, Value = cost > 0 ? Math.Min(100, balance * 100.0 / cost) : 100, Foreground = TwitchPurple, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(bar, 2);
+            row.Children.Add(bar);
+            var price = new TextBlock { Text = cost.ToString("N0", culture), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            if (enough)
+            {
+                price.Foreground = (Brush)Application.Current.Resources["SystemFillColorSuccessBrush"];
+            }
+            Grid.SetColumn(price, 3);
+            row.Children.Add(price);
+            var bell = new ToggleButton { Padding = new Thickness(6, 2, 6, 2), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            void ShowBell()
+            {
+                var on = AppServices.State.RewardAlerts.Contains(key);
+                bell.IsChecked = on;
+                bell.Content = on ? "🔔" : "🔕";
+                ToolTipService.SetToolTip(bell, on ? "Alert on: you get a notification when you have enough points. Click to turn it off."
+                    : "Tell me when I have enough points for this");
+                sub.Text = (enough ? "You can buy this" : $"{(cost - balance).ToString("N0", culture)} to go") + (on ? " · alert on" : "");
+            }
+            ShowBell();
+            bell.Click += async (_, _) =>
+            {
+                var on = !AppServices.State.RewardAlerts.Contains(key);
+                var answer = await AppServices.Bridge.SendCommandAsync("twitch_reward_alert",
+                    new { account = channel.Account, channel = channel.Channel, reward_id = id, title, cost, balance, on });
+                if (answer is { } a && a.TryGetProperty("ok", out var okay) && okay.ValueKind == JsonValueKind.True)
+                {
+                    if (on) AppServices.State.RewardAlerts.Add(key); else AppServices.State.RewardAlerts.Remove(key);
+                    channel.AlertCount = CountAlerts(channel);
+                }
+                ShowBell();
+            };
+            Grid.SetColumn(bell, 4);
+            row.Children.Add(bell);
+            panel.Children.Add(row);
+        }
+        return panel;
+    }
+
+    private static int CountAlerts(PointsChannel channel) =>
+        AppServices.State.RewardAlerts.Count(k => k.StartsWith($"{channel.Account}|{channel.Channel}|", StringComparison.Ordinal));
+
+    private void ShowHistory(PointsChannel channel)
+    {
+        _filling = true;
+        HistorySearch.Text = "";
+        FillHistoryChannels();
+        HistoryChannel.SelectedItem = Key(channel);
+        _filling = false;
+        ShowTab("history");
     }
 
     // ---- history --------------------------------------------------------------------------

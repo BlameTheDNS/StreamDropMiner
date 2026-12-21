@@ -61,6 +61,8 @@ public sealed class AppState : INotifyPropertyChanged
     public bool TwitchDropsPaused { get; private set; }
     public string TwitchDropsMode { get; private set; } = "auto";
     public List<string> TwitchAddedDrops { get; private set; } = [];
+    /// <summary>"account|channel|reward id" for every "tell me when I have enough points" alert.</summary>
+    public HashSet<string> RewardAlerts { get; set; } = [];
     public List<string> TwitchDropOrder { get; private set; } = [];
     private List<JsonElement> _twitchManual = [];
     private readonly HashSet<string> _twitchSearching = [];
@@ -444,6 +446,10 @@ public sealed class AppState : INotifyPropertyChanged
             TwitchDropsMode = string.IsNullOrEmpty(mode) ? "auto" : mode;
             TwitchAddedDrops = ReadStrings(settings, "twitch_added_drops");
             TwitchDropOrder = ReadStrings(settings, "twitch_drop_order");
+            RewardAlerts = settings.TryGetProperty("twitch_reward_alerts", out var alerts) && alerts.ValueKind == JsonValueKind.Array
+                ? alerts.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.Object)
+                    .Select(a => $"{ReadString(a, "account")}|{ReadString(a, "channel")}|{ReadString(a, "reward_id")}").ToHashSet()
+                : [];
             _twitchManual = settings.TryGetProperty("twitch_manual", out var manual) && manual.ValueKind == JsonValueKind.Array
                 ? manual.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object).Select(e => e.Clone()).ToList()
                 : [];

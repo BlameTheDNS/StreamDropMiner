@@ -152,12 +152,16 @@
                             x:Name="ChannelList"
                             Grid.Row="1"
                             Padding="0,4"
-                            IsItemClickEnabled="True"
-                            ItemClick="Channel_Click"
                             SelectionMode="None">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="models:PointsChannel">
-                                    <Grid Padding="4,6" ColumnSpacing="14" ToolTipService.ToolTip="{x:Bind LastSeenText}">
+                                    <StackPanel>
+                                    <Grid Padding="4,6" ColumnSpacing="14" Background="Transparent" Tapped="Channel_Tapped" ToolTipService.ToolTip="{x:Bind LastSeenText}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="2*" />
                                             <ColumnDefinition Width="*" />
@@ -166,16 +170,21 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <FontIcon FontSize="10" Glyph="{x:Bind Chevron, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                             <Border Width="28" Height="28" Background="{x:Bind AvatarBrush}" CornerRadius="14">
                                                 <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="White" Text="{x:Bind Initial}" />
                                             </Border>
                                             <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{x:Bind Channel}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="#9146FF" Text="{x:Bind AlertText, Mode=OneWay}"
+                                                       Visibility="{x:Bind AlertVisibility, Mode=OneWay}" ToolTipService.ToolTip="Points alerts on" />
                                         </StackPanel>
                                         <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" Text="{x:Bind PointsText}" ToolTipService.ToolTip="{x:Bind PointsTooltip}" />
                                         <TextBlock Grid.Column="2" VerticalAlignment="Center" Foreground="{x:Bind GainBrush}" Text="{x:Bind GainText}" />
                                         <TextBlock Grid.Column="3" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind StreakText}" />
                                         <TextBlock Grid.Column="4" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Account}" TextTrimming="CharacterEllipsis" />
                                     </Grid>
+                                    <ContentPresenter Margin="42,0,4,10" Content="{x:Bind Rewards, Mode=OneWay}" Visibility="{x:Bind RewardsVisibility, Mode=OneWay}" />
+                                    </StackPanel>
                                 </DataTemplate>
                             </ListView.ItemTemplate>
                         </ListView>

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
@@ -6,8 +7,45 @@ using Windows.UI;
 namespace KickDropsMiner_WinUI.Models;
 
 /// <summary>One channel on the Points page: its balance and today's gain.</summary>
-public sealed class PointsChannel
+public sealed class PointsChannel : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private bool _isOpen;
+    private object? _rewards;
+    private int _alertCount;
+
+    /// <summary>Opened to show what the channel sells for its points.</summary>
+    public bool IsOpen
+    {
+        get => _isOpen;
+        set { _isOpen = value; Changed(nameof(IsOpen), nameof(Chevron), nameof(RewardsVisibility)); }
+    }
+
+    public object? Rewards
+    {
+        get => _rewards;
+        set { _rewards = value; Changed(nameof(Rewards)); }
+    }
+
+    public int AlertCount
+    {
+        get => _alertCount;
+        set { _alertCount = value; Changed(nameof(AlertCount), nameof(AlertText), nameof(AlertVisibility)); }
+    }
+
+    public string Chevron => IsOpen ? "\uE70D" : "\uE76C";
+    public Visibility RewardsVisibility => IsOpen ? Visibility.Visible : Visibility.Collapsed;
+    public string AlertText => $"🔔 {AlertCount}";
+    public Visibility AlertVisibility => AlertCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    private void Changed(params string[] names)
+    {
+        foreach (var name in names)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        }
+    }
+
     public string Channel { get; init; } = "";
     public string Account { get; init; } = "";
     public string Platform { get; init; } = "twitch";
