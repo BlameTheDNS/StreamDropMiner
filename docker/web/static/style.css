@@ -484,3 +484,12 @@ tr.clickable:hover { background: var(--surface-2); }
   .drop-actions { order: 4; width: 100%; padding-left: 46px; }
   .drop-more-info { padding-left: 0; }
 }
+
+/* Signing in with a login code: what do you have? */
+#login-paste-form { max-width: 720px; }
+.login-ask { font-weight: 600; }
+.login-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 6px; }
+.login-ways .step + .step::before { content: none; }
+#login-paste-form [data-waypanel] p { margin-top: 8px; }
+#login-paste-box { display: flex; flex-direction: column; gap: 6px; max-width: 460px; }
+#login-paste-box.hidden { display: none; }

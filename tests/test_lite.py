@@ -34,6 +34,25 @@ class LoginCodeTests(unittest.TestCase):
             self.assertEqual(accounts._cookies_from_code(text), [])
 
 
+class CopyLoginCodeTests(unittest.TestCase):
+    def copy(self, cookies):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "kick.json")
+            with open(path, "w", encoding="utf-8") as file:
+                json.dump(cookies, file)
+            with mock.patch.object(accounts, "cookie_file_for_account", lambda *a: path):
+                return accounts.AccountsMixin().copy_login_code({"account_id": "me"})
+
+    def test_the_other_side_reads_it(self):
+        result = self.copy([TOKEN, {"name": "cf_clearance", "value": "x", "domain": ".kick.com"}])
+        found = accounts._cookies_from_code(result["code"])
+        self.assertEqual([(c["name"], c["value"], c["expiry"]) for c in found], [("session_token", "1%7Cabc", 4102444800)])
+
+    def test_expired_or_missing(self):
+        for cookies in ([], [{**TOKEN, "expiry": 5}], {"a": 1}):
+            self.assertFalse(self.copy(cookies)["ok"])
+
+
 class LoginWithCodeTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

@@ -267,7 +267,7 @@
         <div class="row"><button id="accounts-check">Check logins</button><button class="primary" id="twitch-login-start">Add Twitch account</button><button class="primary" id="login-start">Add Kick account</button></div>
       </header>
       <div class="card login hidden" id="login">
-        <h3>Sign in to Kick</h3>
+        <h3 id="login-title">Sign in to Kick</h3>
         <form class="login-step" id="login-form" autocomplete="on">
           <label class="field">Email or user name
             <input id="login-user" name="username" autocomplete="username" required></label>
@@ -287,16 +287,43 @@
           </div>
         </form>
         <form class="login-step hidden" id="login-paste-form">
-          <ol class="steps">
-            <li>Get the <a href="login-helper.zip" download>login helper</a>, a small browser extension, and unzip it. You only do this once.</li>
-            <li>In Chrome, Edge or Brave open <code>chrome://extensions</code>, turn on Developer mode, press Load unpacked and choose the unzipped folder.</li>
-            <li>Sign in to <a href="https://kick.com" target="_blank" rel="noopener">Kick</a> in that browser, click the extension and copy the login code.</li>
-          </ol>
-          <label class="field">Login code
-            <input id="login-paste" type="password" autocomplete="off" placeholder="SDM1:..." required></label>
-          <p class="muted small">The code is your Kick login, so don't share it. Your password isn't in it. Don't sign out of Kick in that browser: that ends this login too.</p>
+          <p class="login-ask">What do you have?</p>
+          <div class="login-ways">
+            <button type="button" class="step" data-way="windows"><b>The Windows app</b><span>Copy a code there, paste it here</span></button>
+            <button type="button" class="step" data-way="docker" id="way-docker"><b>Only Docker</b><span>Use the normal image once</span></button>
+            <button type="button" class="step" data-way="browser"><b>Just a browser</b><span>With a small extension</span></button>
+          </div>
+          <div data-waypanel="windows">
+            <ol class="steps">
+              <li>Open Accounts in the Windows app (version 3.1.1 or newer) and add your Kick account if it isn't there yet.</li>
+              <li>Click <b>Copy login code</b> next to it.</li>
+              <li>Paste the code here.</li>
+            </ol>
+            <p class="muted small">Kick counts one stream per account, so don't let the Windows app and this one watch with the same account.</p>
+          </div>
+          <div data-waypanel="docker">
+            <ol class="steps">
+              <li>Change the image tag from <code>:lite</code> to <code>:latest</code> and start the container.</li>
+              <li>Add your Kick account there with your email and password, or press Sign in again on it.</li>
+              <li>Change the tag back to <code>:lite</code>. Your account is there, no code needed.</li>
+            </ol>
+            <p class="muted small">Keep the same <code>/data</code> folder: both images use it.</p>
+          </div>
+          <div data-waypanel="browser">
+            <ol class="steps">
+              <li>Get the <a href="login-helper.zip" download>login helper</a> and unzip it. You only do this once.</li>
+              <li>In Chrome, Edge or Brave open <code>chrome://extensions</code>, turn on Developer mode, press Load unpacked and choose the unzipped folder.</li>
+              <li>Sign in to <a href="https://kick.com" target="_blank" rel="noopener">Kick</a> in that browser, click the extension and copy the login code.</li>
+            </ol>
+            <p class="muted small">Don't sign out of Kick in that browser: that ends this login too.</p>
+          </div>
+          <div id="login-paste-box">
+            <label class="field">Login code
+              <input id="login-paste" type="password" autocomplete="off" placeholder="SDM1:..."></label>
+            <p class="muted small">The code is your Kick login, so don't share it. Your password isn't in it.</p>
+          </div>
           <div class="row">
-            <button class="primary" type="submit">Add account</button>
+            <button class="primary" type="submit" id="login-paste-add">Add account</button>
             <button type="button" class="login-cancel">Cancel</button>
           </div>
         </form>

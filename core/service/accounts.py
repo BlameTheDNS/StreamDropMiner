@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import re
 import urllib.parse
 
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
@@ -35,6 +36,12 @@ def _cookies_from_code(code):
             cookie["expiry"] = int(c["expiry"])
         cookies.append(cookie)
     return cookies
+
+
+def _code_from_cookies(cookies):
+    """A login code for another install. Cloudflare's own cookies only work where they were made, so they stay."""
+    kept = [c for c in cookies if isinstance(c, dict) and c.get("name") and not re.match(r"cf_|__cf|_cf", c["name"])]
+    return LOGIN_CODE_PREFIX + base64.b64encode(json.dumps(kept).encode("utf-8")).decode("ascii")
 
 
 class AccountsMixin:
@@ -71,6 +78,21 @@ class AccountsMixin:
                 return {"ok": False, "error": "Account not found"}
             self._log(f"Renamed account to {name}", "Accounts", name)
             return {"ok": True, **self.state()}
+
+    def copy_login_code(self, payload):
+        """The account's saved Kick login as a code, to sign in on the lite Docker image (Windows app only)."""
+        account_id = (payload or {}).get("account_id")
+        try:
+            with open(cookie_file_for_account("kick.com", account_id), encoding="utf-8") as file:
+                cookies = json.load(file)
+        except (OSError, ValueError):
+            cookies = []
+        now = time.time()
+        if not isinstance(cookies, list) or not any(
+                isinstance(c, dict) and c.get("name") == "session_token" and c.get("value")
+                and (not c.get("expiry") or c["expiry"] > now) for c in cookies):
+            return {"ok": False, "error": "This account has no working Kick login. Sign in again first."}
+        return {"ok": True, "code": _code_from_cookies(cookies)}
 
     def login_with_code(self, payload):
         """Sign in with a code from the login helper (a browser extension), without Chrome.
