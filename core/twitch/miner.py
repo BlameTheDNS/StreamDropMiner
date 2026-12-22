@@ -266,6 +266,7 @@ class TwitchMiner:
         self.on_around = on_around or (lambda mention, side, lines: None)  # chat "before" or "after" a kept mention
         self._chat_recent = {}  # channel -> its last few messages
         self._chat_waiting = []  # mentions still collecting what is said after them: [id, channel, messages left, until]
+        self._follows_at = float("inf")  # when the followed channels are loaded again
         self._told = {}  # (kind, channel, ...) -> when a chat line like that was last told
         self._chat_words = (None, (), ())  # (read at, words, danger words)
         self.memory = memory  # load()/save(dict): which streaks are done, so a restart doesn't start over
@@ -434,6 +435,10 @@ class TwitchMiner:
         threading.Thread(target=self._chat_loop, args=(gen,), name=f"twitch-chat-{self.login}", daemon=True).start()
         threading.Thread(target=self._socket_manager, args=(gen,), name=f"twitch-ws-{self.login}", daemon=True).start()
 
+    def follows_changed(self):
+        """You followed or unfollowed channels in the app: load the list again now."""
+        self._follows_at = 0.0
+
     def _load_channels(self, first=False):
         follows = self._call(self.client.follows)
         with self._lock:
@@ -518,7 +523,7 @@ class TwitchMiner:
                 pass
 
     def _housekeeping(self):
-        next_follows = time.monotonic() + 60 * 60
+        self._follows_at = time.monotonic() + 60 * 60
         next_live = time.monotonic() + 10 * 60
         self._gift_sync_at = time.monotonic() + 5
         self._drops_at = time.monotonic() + 3  # the followed channels are loaded: check drops right away
@@ -545,14 +550,14 @@ class TwitchMiner:
             if now >= next_live:
                 next_live = now + 10 * 60
                 self._call(self._refresh_live)
-            if now >= next_follows:
-                next_follows = now + 60 * 60
+            if now >= self._follows_at:
+                self._follows_at = now + 60 * 60
                 self._load_channels()
             if self.state != "running":
                 return
             # wake within a second when a refresh asks for a check now
             for _ in range(15):
-                if min(self._drops_at, self._target_at) <= time.monotonic() or self._sleep(1):
+                if min(self._drops_at, self._target_at, self._follows_at) <= time.monotonic() or self._sleep(1):
                     break
 
     def _check_manual(self):

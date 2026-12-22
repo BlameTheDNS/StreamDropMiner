@@ -71,7 +71,8 @@ ALLOWED_COMMANDS = {
     "update_settings", "sync_progress", "reward_history", "drop_history",
     "points_overview", "points_channel", "points_predictions", "subscriptions", "twitch_import",
     "twitch_login_start", "twitch_login_cancel", "twitch_remove_account", "twitch_rename_account", "remove_twitch_link", "twitch_drops",
-    "twitch_rewards", "twitch_reward_alert", "twitch_mention", "twitch_reply", "push_info", "push_subscribe", "push_unsubscribe", "push_test",
+    "twitch_rewards", "twitch_reward_alert", "twitch_mention", "twitch_reply",
+    "following", "following_change", "following_stop", "push_info", "push_subscribe", "push_unsubscribe", "push_test",
     "export_data", "import_data", "add_auto_games_now",
     "backup_list", "backup_create", "backup_delete", "backup_restore",
 }

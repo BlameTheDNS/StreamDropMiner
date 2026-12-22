@@ -387,7 +387,7 @@ public sealed class AppState : INotifyPropertyChanged
                 {
                     _ = LoadTwitchDropsAsync();
                 }
-                else if (typeValue is "points" or "subscriptions" or "twitch_import" or "twitch_login" or "login_check")
+                else if (typeValue is "points" or "subscriptions" or "twitch_import" or "twitch_login" or "login_check" or "following" or "following_job")
                 {
                     PageEvent?.Invoke(typeValue, eventElement.Clone());
                 }

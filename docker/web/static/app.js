@@ -75,7 +75,7 @@ function pageHash() {
   const tab = {
     drops: dropsTab === "kick" ? "" : dropsTab, points: pointsTab === "channels" ? "" : pointsTab,
     subs: subsTab === "active" ? "" : subsTab, rewards: rewardsTab === "drops" ? "" : rewardsTab,
-    logs: logTab, settings: settingsPath(),
+    logs: logTab, following: following.site === "kick" ? "" : following.site, settings: settingsPath(),
   }[currentPage];
   return `#${currentPage}${tab ? `/${tab}` : ""}`;
 }
@@ -87,7 +87,7 @@ function syncHash() {
 function route(hash) {
   routing = true;
   // from the address, no tab means the first tab (a click on the menu keeps the last one)
-  const first = { drops: "kick", points: "channels", subs: "active", rewards: "drops", logs: "all", settings: "kick" };
+  const first = { drops: "kick", points: "channels", subs: "active", rewards: "drops", logs: "all", following: "kick", settings: "kick" };
   const mention = /^#mention\/(\w+)$/.exec(hash || "");  // a tapped notification
   if (mention) { openReply(mention[1]); hash = `#${currentPage}`; }
   let page = String(hash || "").replace(/^#/, "") || "main";
@@ -107,6 +107,7 @@ const NAV_ICONS = {
   main: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
   drops: '<path d="M12 2.7S6 9 6 14a6 6 0 0 0 12 0c0-5-6-11.3-6-11.3z"/>',
   points: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3l-5.5 2.9 1-6.2L3 9.6l6.2-.9z"/>',
+  following: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M19 8v6M22 11h-6"/><circle cx="9" cy="7" r="4"/>',
   rewards: '<path d="M20 12v9H4v-9M2 7h20v5H2zM12 21V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/>',
   logs: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8"/>',
   subs: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/>',
@@ -140,11 +141,13 @@ function showPage(page) {
   if (page === "rewards") { loadHistory(); loadDrops(); }
   if (page === "points") { loadPoints(); if (pointsTab === "predictions") { loadPredictions(); fillBetSettings(); } }
   if (page === "subs") loadSubs();
+  if (page === "following" && !tab) openFollowing();
   if (page === "drops") { followQueue(); openDrops(); }
   if (tab) {
     if (page === "drops") showDropsTab(tab);
     if (page === "points") showPointsTab(tab);
     if (page === "subs") showSubsTab(tab);
+    if (page === "following") openFollowing(tab);
     if (page === "rewards") showRewardsTab(tab);
     if (page === "logs") showLogTab(tab === "all" ? "" : tab);
   }
@@ -1989,6 +1992,8 @@ function connect() {
       case "twitch_drops": loadTwitchDrops(); break;
       case "points": pointsTodaySoon(); if (!$("page-points").classList.contains("hidden")) loadPoints(); break;
       case "subscriptions": if (!$("page-subs").classList.contains("hidden")) loadSubs(); break;
+      case "following": if (currentPage === "following") loadFollowing(event.site); break;
+      case "following_job": followingJob(event.job); break;
       case "twitch_import": importDone(event); break;
       case "twitch_login": twitchLoginDone(event); break;
       case "login_check": loginCheckStep(event); break;
@@ -2336,6 +2341,160 @@ async function addFavourite() {
 }
 $("favourite-add").addEventListener("click", addFavourite);
 $("favourite-input").addEventListener("keydown", (e) => { if (e.key === "Enter") addFavourite(); });
+
+// ---- following ---------------------------------------------------------------------------
+
+// Kick and Twitch side by side: what the server gave, and the ticked channels of each.
+const following = { site: "kick", show: "", account: {}, data: {}, picked: { kick: new Set(), twitch: new Set() } };
+const siteName = (site) => (site === "twitch" ? "Twitch" : "Kick");
+const channels = (n) => `${n} channel${n === 1 ? "" : "s"}`;
+
+function openFollowing(tab) {
+  if (tab === "kick" || tab === "twitch") following.site = tab;
+  $("fw-problem").classList.add("hidden");
+  renderFollowing();
+  loadFollowing(following.site);
+  loadFollowing(following.site === "kick" ? "twitch" : "kick");  // for its count
+}
+async function loadFollowing(site, refresh) {
+  const asked = following.account[site] || "";
+  const result = await command("following", { site, account: asked, refresh: !!refresh });
+  if (!result.ok || (following.account[site] || "") !== asked) return;
+  following.data[site] = result;
+  following.account[site] = result.account;
+  const there = new Set(result.channels.map((c) => c.slug));
+  if (!result.problem) for (const slug of following.picked[site]) if (!there.has(slug)) following.picked[site].delete(slug);
+  renderFollowing();
+}
+
+const MONTH = 30 * 864e5;
+const isQuiet = (c) => !c.live && !!c.last_live && Date.now() - new Date(c.last_live).getTime() > MONTH;
+function lastLive(c) {
+  if (c.last_live === null) return "Checking last stream…";
+  if (!c.last_live) return "Last stream unknown";
+  const days = Math.floor((Date.now() - new Date(c.last_live).getTime()) / 864e5);
+  if (days < 1) return "Last live today";
+  if (days < 60) return `Last live ${days} day${days === 1 ? "" : "s"} ago`;
+  if (days < 730) return `Last live ${Math.floor(days / 30)} months ago`;
+  return `Last live ${Math.floor(days / 365)} years ago`;
+}
+function shownFollowing() {
+  const search = $("fw-search").value.trim().toLowerCase();
+  return (following.data[following.site]?.channels || []).filter((c) =>
+    (following.show !== "live" || c.live) && (following.show !== "quiet" || isQuiet(c))
+    && (!search || `${c.slug} ${c.name}`.toLowerCase().includes(search)))
+    .sort((a, b) => b.live - a.live || String(a.name).localeCompare(String(b.name)));
+}
+function renderFollowing() {
+  const { site, show } = following, data = following.data[site], picked = following.picked[site], all = data?.channels || [];
+  document.querySelectorAll("#fw-tabs [data-ftab]").forEach((b) => {
+    const own = following.data[b.dataset.ftab];
+    b.textContent = siteName(b.dataset.ftab) + (own?.account && !own.problem ? ` ${own.channels.length}` : "");
+    b.classList.toggle("active", b.dataset.ftab === site);
+    b.setAttribute("aria-selected", b.dataset.ftab === site ? "true" : "false");
+  });
+  const accounts = data?.accounts || [];
+  $("fw-account").classList.toggle("hidden", accounts.length < 2);
+  $("fw-account").replaceChildren(...accounts.map((a) => h("option", { value: a.id, selected: a.id === data.account }, a.name)));
+  const counts = { "": all.length, live: all.filter((c) => c.live).length, quiet: all.filter(isQuiet).length };
+  document.querySelectorAll("#fw-show button").forEach((b) => {
+    b.textContent = { "": "All", live: "Live", quiet: "Offline over 30 days" }[b.dataset.show] + (b.dataset.show ? ` ${counts[b.dataset.show]}` : "");
+    b.classList.toggle("active", b.dataset.show === show);
+    b.setAttribute("aria-pressed", b.dataset.show === show ? "true" : "false");
+  });
+  const rows = shownFollowing();
+  renderPicked(rows);
+  $("fw-empty").classList.toggle("hidden", rows.length > 0);
+  $("fw-empty").textContent = !data ? "Loading…" : !data.account ? `Add a ${siteName(site)} account first, under Accounts.`
+    : data.problem || (all.length ? "Nothing here with this filter." : `This account doesn't follow anyone on ${siteName(site)}.`);
+  $("fw-rows").replaceChildren(...rows.map((c) => h("div", { class: "fw-row" },
+    h("input", { type: "checkbox", checked: picked.has(c.slug), "aria-label": `Select ${c.name}`,
+      onchange: (e) => { picked[e.target.checked ? "add" : "delete"](c.slug); renderPicked(); } }),
+    c.image ? h("img", { src: c.image, alt: "", loading: "lazy", onerror: (e) => { e.target.style.visibility = "hidden"; } }) : h("span", { class: "fw-letter" }, String(c.name)[0]?.toUpperCase()),
+    h("div", { class: "fw-who" },
+      h("a", { href: `https://${site === "twitch" ? "www.twitch.tv" : "kick.com"}/${encodeURIComponent(c.slug)}`, target: "_blank", rel: "noopener" }, c.name),
+      c.live ? h("span", { class: "fw-live" }, "Live") : null,
+      h("div", { class: "meta" }, [c.live ? [c.game, c.viewers != null ? `${Number(c.viewers).toLocaleString()} watching` : ""].filter(Boolean).join(", ") : lastLive(c),
+        c.points != null ? `${Number(c.points).toLocaleString()} points` : "", c.favourite ? "Favourite" : ""].filter(Boolean).join(" · "))),
+    h("button", { class: "link", "aria-label": `Unfollow ${c.name}`, onclick: () => unfollow([c.slug]) }, "Unfollow"))));
+  renderFollowingJob();
+}
+function renderPicked(rows = shownFollowing()) {
+  const picked = following.picked[following.site], ticked = rows.filter((c) => picked.has(c.slug)).length;
+  $("fw-all").checked = rows.length > 0 && ticked === rows.length;
+  $("fw-all").indeterminate = ticked > 0 && ticked < rows.length;
+  $("fw-count").textContent = picked.size ? `${picked.size} selected` : `Select all ${rows.length}`;
+  document.querySelector(".fw-picked").classList.toggle("hidden", !picked.size);
+  document.querySelector(".fw-bar").classList.toggle("hidden", !rows.length && !picked.size);
+  $("fw-unfollow").textContent = `Unfollow ${picked.size}`;
+}
+function renderFollowingJob() {
+  const box = $("fw-job"), job = following.data[following.site]?.job;
+  box.classList.toggle("hidden", !job);
+  if (!job) return;
+  const did = job.follow ? "Followed" : "Unfollowed", tried = job.done + job.failed.length;
+  const failed = job.failed.length ? h("div", { class: "note warn" }, `Didn't work: ${job.failed.map((f) => `${f.channel} (${f.error})`).join(", ")}`) : null;
+  box.replaceChildren(...[
+    h("div", { class: "fw-job-head" }, h("b", {}, job.finished ? `${did} ${channels(job.done)}` : `${job.follow ? "Following" : "Unfollowing"} ${Math.min(tried + 1, job.total)} of ${job.total}: ${job.current}`),
+      job.finished ? h("button", { class: "link", onclick: () => { following.data[job.site].job = null; renderFollowingJob(); } }, "Close")
+        : h("button", { onclick: () => command("following_stop", { site: job.site }) }, "Stop")),
+    job.finished ? null : bar((tried / job.total) * 100, "var(--accent)"),
+    job.stopped ? h("div", { class: "note" }, `Stopped after ${job.done} of ${job.total}. ${job.stopped}`) : null, failed].filter(Boolean));
+}
+function followingJob(job) {
+  const data = following.data[job.site];
+  if (!data || data.account !== job.account) return;
+  data.job = job;
+  if (currentPage !== "following") return;
+  if (following.site === job.site) renderFollowingJob();
+  if (job.finished && job.done) loadFollowing(job.site);
+}
+async function changeFollowing(payload) {
+  const site = following.site;
+  const result = await command("following_change", { site, account: following.account[site] || "", ...payload });
+  $("fw-problem").textContent = result.problem || "";
+  $("fw-problem").classList.toggle("hidden", !result.problem);
+  if (result.started) {
+    // a quick one can already be further, or done, by the time this answer is here
+    const job = following.data[site].job;
+    if (!job || job.finished) following.data[site].job = result.job;
+    renderFollowingJob();
+    loadFollowing(site);
+  }
+  return !!result.started;
+}
+async function unfollow(slugs) {
+  const site = following.site, max = following.data[site]?.max || 50, now = slugs.slice(0, max);
+  const own = following.data[site].channels.filter((c) => now.includes(c.slug)), favourites = own.filter((c) => c.favourite).length;
+  const what = now.length === 1 ? own[0]?.name || now[0] : channels(now.length);
+  const extra = [slugs.length > max ? `That's the most per go; the other ${slugs.length - max} stay selected.` : "",
+    favourites ? (now.length === 1 ? "It's one of your favourites." : `${favourites} of them ${favourites === 1 ? "is a favourite" : "are favourites"}.`) : ""].filter(Boolean).join(" ");
+  if (!confirm(`Unfollow ${what} on ${siteName(site)}?${extra ? ` ${extra}` : ""}`)) return;
+  if (await changeFollowing({ follow: false, channels: now })) { now.forEach((slug) => following.picked[site].delete(slug)); renderFollowing(); }
+}
+document.querySelectorAll("#fw-tabs [data-ftab]").forEach((b) => b.addEventListener("click", () => { openFollowing(b.dataset.ftab); syncHash(); }));
+document.querySelectorAll("#fw-show button").forEach((b) => b.addEventListener("click", () => { following.show = b.dataset.show; renderFollowing(); }));
+$("fw-search").addEventListener("input", renderFollowing);
+$("fw-refresh").onclick = () => loadFollowing(following.site, true);
+$("fw-account").onchange = (e) => {
+  const site = following.site;
+  following.account[site] = e.target.value;
+  following.picked[site].clear();
+  delete following.data[site];
+  renderFollowing();
+  loadFollowing(site);
+};
+$("fw-all").onchange = (e) => {
+  for (const c of shownFollowing()) following.picked[following.site][e.target.checked ? "add" : "delete"](c.slug);
+  renderFollowing();
+};
+$("fw-clear").onclick = () => { following.picked[following.site].clear(); renderFollowing(); };
+$("fw-unfollow").onclick = () => unfollow([...following.picked[following.site]]);
+$("fw-names").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("fw-add").requestSubmit(); } });
+$("fw-add").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (await changeFollowing({ follow: true, text: $("fw-names").value })) $("fw-names").value = "";
+});
 
 // ---- replying to a chat mention -------------------------------------------------------
 

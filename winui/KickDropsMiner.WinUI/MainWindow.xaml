@@ -64,6 +64,11 @@
                         <FontIcon Glyph="&#xE8B7;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem Content="Following" Tag="following">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8FA;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem Content="Twitch Points" Tag="points">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE9D2;" />

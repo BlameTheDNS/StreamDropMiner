@@ -22,6 +22,7 @@
     <div class="brand"><svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#0b0e0f"/><path d="M256 70 L365.3 239.6 A130 130 0 1 1 146.7 239.6 Z" fill="#ffb020" stroke="#ffb020" stroke-width="20" stroke-linejoin="round"/><path d="M228 258 L228 362 L318 310 Z" fill="#0b0e0f" stroke="#0b0e0f" stroke-width="18" stroke-linejoin="round"/></svg> StreamDrop Miner</div>
     <button class="nav-item active" data-page="main"><span class="full">Main menu</span><span class="short">Queue</span></button>
     <button class="nav-item" data-page="drops"><span class="full">Browse drops</span><span class="short">Drops</span></button>
+    <button class="nav-item" data-page="following"><span class="full">Following</span><span class="short">Following</span></button>
     <button class="nav-item" data-page="points"><span class="full">Twitch Points</span><span class="short">Points</span></button>
     <button class="nav-item" data-page="subs"><span class="full">Subscriptions</span><span class="short">Subs</span></button>
     <button class="nav-item" data-page="rewards">Rewards</button>
@@ -196,6 +197,33 @@
           <tbody id="subs-rows"></tbody>
         </table>
         <p class="empty muted" id="subs-empty"></p>
+      </div>
+    </section>
+
+    <!-- Following -->
+    <section class="page hidden" id="page-following">
+      <header class="page-head">
+        <div><h1>Following</h1></div>
+        <div class="row"><select id="fw-account" aria-label="Account"></select><button id="fw-refresh">Refresh</button></div>
+      </header>
+      <div class="tabs" role="tablist" id="fw-tabs">
+        <button role="tab" data-ftab="kick">Kick</button>
+        <button role="tab" data-ftab="twitch">Twitch</button>
+      </div>
+      <form class="fw-add" id="fw-add"><textarea id="fw-names" rows="1" placeholder="Names or links" aria-label="Channels to follow"></textarea><button class="primary">Follow</button></form>
+      <div class="note warn hidden" id="fw-problem" role="alert"></div>
+      <div class="card fw-job hidden" id="fw-job" aria-live="polite"></div>
+      <div class="fw-filters">
+        <div class="fw-show" id="fw-show">
+          <button data-show="">All</button><button data-show="live">Live</button><button data-show="quiet">Offline over 30 days</button>
+        </div>
+        <input type="search" id="fw-search" placeholder="Search" aria-label="Search channels">
+      </div>
+      <div class="card fw-list">
+        <div class="fw-bar"><label><input type="checkbox" id="fw-all"> <span id="fw-count"></span></label>
+          <span class="fw-picked"><button id="fw-unfollow" class="danger"></button><button class="link" id="fw-clear">Clear</button></span></div>
+        <div id="fw-rows"></div>
+        <p class="empty muted" id="fw-empty"></p>
       </div>
     </section>
 
