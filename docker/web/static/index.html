@@ -526,6 +526,24 @@
         <label class="set-row switch"><span class="set-label">About Kick</span><input type="checkbox" data-setting="notify_kick"></label>
         <label class="set-row switch"><span class="set-label">About Twitch</span><input type="checkbox" data-setting="notify_twitch"></label>
 
+        <h3>Quiet hours</h3>
+        <label class="set-row switch"><span class="set-label">Quiet hours<small>Nothing to your phone, Discord or Pushover</small></span><input type="checkbox" data-setting="quiet_hours"></label>
+        <div id="quiet-more">
+          <div class="set-row">
+            <div class="set-label">From and until<small id="quiet-clock"></small></div>
+            <div class="quiet-times"><input type="time" id="quiet-from" aria-label="Quiet from"><span>to</span><input type="time" id="quiet-until" aria-label="Quiet until"></div>
+          </div>
+          <div class="set-row">
+            <div class="set-label"><label for="quiet-emergency">Emergencies</label></div>
+            <select id="quiet-emergency">
+              <option value="once">Send once, no repeat</option>
+              <option value="repeat">Repeat until I confirm</option>
+              <option value="morning">Wait until morning</option>
+            </select>
+          </div>
+          <label class="set-row switch"><span class="set-label">Morning summary<small>One message with what you missed</small></span><input type="checkbox" data-setting="quiet_summary"></label>
+        </div>
+
         <h3>What goes where</h3>
         <table class="notify-table" id="notify-table"></table>
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
 from core import webpush
+from core.service.quiet import quiet_now
 
 
 class NotificationsMixin:
@@ -12,14 +13,23 @@ class NotificationsMixin:
         """Show a notification in the app and send it to Discord and Pushover, as Settings routes the event.
         platform: kick, twitch, or None for the app itself (updates); each platform can be switched off.
         url: what a tap opens, instead of the app. mention: the app opens its reply box for it.
-        critical: goes out at once on every channel, and Pushover repeats it until confirmed."""
+        critical: goes out at once on every channel, and Pushover repeats it until confirmed.
+        In quiet hours everything waits for the morning summary, emergencies as Settings says."""
         if platform and not getattr(self.config, f"notify_{platform}", True):
             return
         if platform:
             title = f"{'Twitch' if platform == 'twitch' else 'Kick'} · {title}"
+        quiet = quiet_now(self.config)
+        if quiet and critical and self.config.quiet_emergency != "morning":
+            quiet = False
+            critical = "once" if self.config.quiet_emergency == "once" else True
         if getattr(self.config, "notifications", True) and notify.wants(self.config, event, "app"):
             self.emit({"type": "notify", "title": title, "message": message, **({"url": url} if url else {}),
-                       **({"mention": mention} if mention else {}), **({"critical": True} if critical else {})})
+                       **({"mention": mention} if mention else {}), **({"critical": True} if critical is True else {}),
+                       **({"quiet": True} if quiet else {})})  # quiet: the Windows app shows no pop-up
+        if quiet:
+            self._quiet_hold(title, message, event)
+            return
         tap = f"./#mention/{mention}" if mention else url
         pwa = notify.wants(self.config, event, "pwa") and bool(webpush.devices())
         if pwa and not critical and getattr(self.config, "notify_pwa_first", False):
@@ -43,7 +53,7 @@ class NotificationsMixin:
         try:
             # Discord and Pushover make the address tappable
             if critical:  # not held back to be combined with others
-                notify.send_all(self.config, title, f"{message}\n{url}" if url else message, event=event, critical=True)
+                notify.send_all(self.config, title, f"{message}\n{url}" if url else message, event=event, critical=critical)
                 return
             notify.queue(self.config, title, f"{message}\n{url}" if url else message, event=event)
         except Exception as exc:

@@ -22,7 +22,7 @@ FORMAT = "streamdrop-backup"
 VERSION = 1
 MANIFEST = "streamdrop-backup.json"
 FILES = ("config.json", "drop_history.json", "reward_history.json", "subscriptions.json", "kick_subs_state.json",
-         "webpush_key.pem", "webpush_devices.json")
+         "webpush_key.pem", "webpush_devices.json")  # quiet_held.json stays out: a restore would send an old night
 FOLDERS = ("cookies", "twitch")
 KEEP_AUTOMATIC = 7
 MAX_UNPACKED = 2 * 1024 ** 3

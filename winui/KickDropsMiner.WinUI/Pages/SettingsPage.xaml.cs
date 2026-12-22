@@ -464,7 +464,46 @@ public sealed partial class SettingsPage : Page
         NotifyTwitchSwitch.IsOn = State.NotifyTwitch;
         NotifyBatchBox.SelectedItem = NotifyBatchBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == State.NotifyBatchSeconds.ToString())
             ?? NotifyBatchBox.Items[1];
+        QuietSwitch.IsOn = State.QuietHours;
+        QuietMore.Visibility = State.QuietHours ? Visibility.Visible : Visibility.Collapsed;
+        ShowTime(QuietFromBox, State.QuietFrom);
+        ShowTime(QuietUntilBox, State.QuietUntil);
+        QuietEmergencyBox.SelectedItem = QuietEmergencyBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == State.QuietEmergency)
+            ?? QuietEmergencyBox.Items[0];
+        QuietSummarySwitch.IsOn = State.QuietSummary;
         _fillingNotify = false;
+    }
+
+    /// <summary>A time per quarter of an hour, plus the saved one when it lies in between.</summary>
+    private static void ShowTime(ComboBox box, string time)
+    {
+        if ((string?)box.SelectedItem == time)
+        {
+            return;
+        }
+        box.ItemsSource = Enumerable.Range(0, 96).Select(n => $"{n / 4:00}:{n % 4 * 15:00}").Append(time)
+            .Where(t => t.Length > 0).Distinct().Order(StringComparer.Ordinal).ToList();
+        box.SelectedItem = time;
+    }
+
+    private async void Quiet_TimeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_fillingNotify || sender is not ComboBox { Tag: string key, SelectedItem: string time })
+        {
+            return;
+        }
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { [key] = time });
+        if (result.HasValue) State.ApplyBackendState(result.Value);
+    }
+
+    private async void QuietEmergency_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_fillingNotify || QuietEmergencyBox.SelectedItem is not ComboBoxItem { Tag: string choice })
+        {
+            return;
+        }
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { ["quiet_emergency"] = choice });
+        if (result.HasValue) State.ApplyBackendState(result.Value);
     }
 
     private async void NotifySite_Toggled(object sender, RoutedEventArgs e)
@@ -473,6 +512,7 @@ public sealed partial class SettingsPage : Page
         {
             return;
         }
+        if (key == "quiet_hours") QuietMore.Visibility = toggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
         var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { [key] = toggle.IsOn });
         if (result.HasValue) State.ApplyBackendState(result.Value);
     }

@@ -77,6 +77,12 @@ public sealed class AppState : INotifyPropertyChanged
     public bool NotifyKick { get; private set; } = true;
     public bool NotifyTwitch { get; private set; } = true;
     public int NotifyBatchSeconds { get; private set; } = 60;
+    public bool QuietHours { get; private set; }
+    public string QuietFrom { get; private set; } = "23:00";
+    public string QuietUntil { get; private set; } = "08:00";
+    /// <summary>An emergency in quiet hours: once, repeat or morning.</summary>
+    public string QuietEmergency { get; private set; } = "once";
+    public bool QuietSummary { get; private set; } = true;
 
     /// <summary>The backend's twitch_drops answer: accounts with their campaigns (for Browse drops).</summary>
     public JsonElement? TwitchDrops { get; private set; }
@@ -391,6 +397,10 @@ public sealed class AppState : INotifyPropertyChanged
                 {
                     PageEvent?.Invoke(typeValue, eventElement.Clone());
                 }
+                else if (typeValue == "notify" && ReadBool(eventElement, "quiet"))
+                {
+                    // quiet hours: it's in the morning summary
+                }
                 else if (typeValue == "notify")
                 {
                     Notifier.Show(ReadString(eventElement, "title"), ReadString(eventElement, "message"), ReadString(eventElement, "mention"), ReadBool(eventElement, "critical"));
@@ -479,6 +489,11 @@ public sealed class AppState : INotifyPropertyChanged
             NotifyKick = ReadBool(settings, "notify_kick", true);
             NotifyTwitch = ReadBool(settings, "notify_twitch", true);
             NotifyBatchSeconds = ReadNullableInt(settings, "notify_batch_seconds") ?? 60;
+            QuietHours = ReadBool(settings, "quiet_hours", false);
+            QuietFrom = ReadString(settings, "quiet_from");
+            QuietUntil = ReadString(settings, "quiet_until");
+            QuietEmergency = ReadString(settings, "quiet_emergency");
+            QuietSummary = ReadBool(settings, "quiet_summary", true);
         }
 
         if (root.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)
