@@ -113,6 +113,9 @@ def wanted_campaigns(campaigns, settings, now=None):
     return [(c, anywhere) for *_, c, anywhere in out]
 
 
+REGION_RETRY_SECONDS = 7 * 24 * 3600  # Twitch refused a bet for the country: try again after this
+
+
 def choose_bet(event, balance, bet):
     """(outcome, points) for a prediction, with the old miner's strategies, or None to skip.
 
@@ -266,6 +269,8 @@ class TwitchMiner:
         self.on_around = on_around or (lambda mention, side, lines: None)  # chat "before" or "after" a kept mention
         self._chat_recent = {}  # channel -> its last few messages
         self._chat_waiting = []  # mentions still collecting what is said after them: [id, channel, messages left, until]
+        self.region_locked = 0.0  # when Twitch last refused a bet because of the country; 0 = it didn't
+        self._bet_lock = threading.Lock()  # one bet at a time: a refusal for the country stops the ones waiting
         self._follows_at = float("inf")  # when the followed channels are loaded again
         self._told = {}  # (kind, channel, ...) -> when a chat line like that was last told
         self._chat_words = (None, (), ())  # (read at, words, danger words)
@@ -501,6 +506,8 @@ class TwitchMiner:
     def _recall_streaks(self):
         """What was watched of each stream before the restart. A new stream starts at zero by itself."""
         saved = self.memory.load() if self.memory else {}
+        self._remembered = dict(saved or {})  # what is on disk now
+        self.region_locked = float((saved or {}).get("region_locked") or 0)
         with self._lock:
             for cid, entry in (saved or {}).items():
                 c = self.channels.get(cid)
@@ -514,6 +521,8 @@ class TwitchMiner:
         with self._lock:
             state = {c.id: {"stream": c.broadcast_id, "watched": min(c.watched, STREAK_SECONDS), "done": c.streak_done}
                      for c in self.channels.values() if c.broadcast_id and (c.watched or c.streak_done)}
+            if self.region_locked:
+                state["region_locked"] = self.region_locked
         self._remembered_at = time.monotonic()
         if state != self._remembered:
             self._remembered = state
@@ -952,7 +961,7 @@ class TwitchMiner:
             if entry["timer"] and not entry["placed"]:
                 entry["timer"].cancel()
             return
-        if entry["timer"] or not self.settings().get("twitch_predictions", True):
+        if entry["timer"] or not self.settings().get("twitch_predictions", True) or self._bets_blocked():
             return
         bet = self.settings().get("twitch_bet") or {}
         try:
@@ -965,13 +974,22 @@ class TwitchMiner:
         entry["timer"].start()
         self._log(f"{c.name}: prediction \"{event.get('title', '')}\" opened, betting in {int(wait)}s.", c)
 
+    def _bets_blocked(self):
+        """Twitch refused a bet for the country less than a week ago."""
+        return time.time() - self.region_locked < REGION_RETRY_SECONDS
+
     def _place_bet(self, event_id):
+        with self._bet_lock:
+            self._place_bet_now(event_id)
+
+    def _place_bet_now(self, event_id):
         if self._stop.is_set():
             return
         entry = self._predictions.get(event_id) or {}
         event, c = entry.get("event") or {}, entry.get("channel")
         settings = self.settings()
-        if not c or event.get("status") != "ACTIVE" or entry.get("placed") or not settings.get("twitch_predictions", True):
+        if not c or event.get("status") != "ACTIVE" or entry.get("placed") or not settings.get("twitch_predictions", True) \
+                or self._bets_blocked():
             return
         if not c.online:
             self._log(f"{c.name}: skipped the prediction, the stream is offline.", c)
@@ -986,8 +1004,16 @@ class TwitchMiner:
         except tw.SignInNeeded:
             raise
         except Exception as exc:
+            if "REGION_LOCKED" in str(exc):
+                self.region_locked = time.time()
+                self._remember_streaks(now=True)
+                self._log(f"{c.name}: Twitch doesn't allow predictions in your country. Trying again in a week.", c)
+                return
             self._log(f"{c.name}: prediction failed: {exc}", c)
             return
+        if self.region_locked:
+            self.region_locked = 0.0
+            self._remember_streaks(now=True)
         entry["placed"] = {"outcome": outcome.get("title", ""), "points": amount}
         title = outcome.get("title", "")
         self._log(f"{c.name}: placed {amount:,} points on {title} - \"{event.get('title', '')}\".", c)

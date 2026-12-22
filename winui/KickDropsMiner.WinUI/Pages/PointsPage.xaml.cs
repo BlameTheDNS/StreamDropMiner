@@ -471,6 +471,8 @@ public sealed partial class PointsPage : Page
             return;
         }
         var culture = CultureInfo.CurrentCulture;
+        RegionBar.Message = Str(data, "region_note");
+        RegionBar.IsOpen = RegionBar.Message.Length > 0;
         MadeText.Text = Num(data, "made").ToString("N0", culture);
         WonText.Text = Num(data, "won").ToString("N0", culture);
         LostText.Text = Num(data, "lost").ToString("N0", culture);

@@ -1779,6 +1779,8 @@ async function loadPredictions() {
   const result = await command("points_predictions");
   if (!result.predictions) return;
   $("bet-made").textContent = fmt(result.made); $("bet-won").textContent = fmt(result.won); $("bet-lost").textContent = fmt(result.lost);
+  $("bet-region").textContent = result.region_note || "";
+  $("bet-region").classList.toggle("hidden", !result.region_note);
   $("bet-empty").classList.toggle("hidden", result.predictions.length > 0);
   $("bet-rows").replaceChildren(...result.predictions.slice(0, 100).map((p) => h("tr", {},
     h("td", { style: "width:20px" }, h("span", { class: "dot", style: `background:${MARKER_COLORS[p.kind] || "#999"}` })),
