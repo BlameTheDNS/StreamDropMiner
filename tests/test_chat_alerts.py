@@ -29,19 +29,20 @@ class ChatAlertTests(unittest.TestCase):
 
     def test_a_warning_is_an_emergency(self):
         danger = [("twitch_danger", True)]
-        self.assertEqual(danger, self.say("lurkers who don't answer get a ban today", "shroud", OWNER, "a"))
         self.assertEqual(danger, self.say("@MiranoV are you a bot?", "amod", MOD, "b"))
         self.assertEqual(danger, self.say("miranov they ban afk people", channel="c"))
 
     def test_ordinary_chat_is_not(self):
         self.assertEqual([], self.say("lol ban him"))
         self.assertEqual([], self.say("bandana and robots", "amod", MOD))
+        self.assertEqual([], self.say("permanatly banned already", "amod", MOD))
+        self.assertEqual([], self.say("yes def bots", "shroud", OWNER))
         self.assertEqual([], self.say("@bob next time it's a ban", "amod", MOD))
         self.assertEqual([], self.say("No links or you get a ban!", "nightbot", MOD))
         self.assertEqual([], self.say("don't ban me", "miranov", MOD))
 
     def test_a_mention_during_the_pause_still_comes_in(self):
-        self.say("lurkers get a ban", "amod", MOD)
+        self.say("miranov lurkers get a ban", "amod", MOD)
         self.assertEqual([], self.say("ban ban", "amod", MOD))
         self.assertEqual([("twitch_mention", False)], self.say("@miranov ban?", "amod", MOD))
 

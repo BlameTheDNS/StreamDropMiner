@@ -203,9 +203,6 @@ def _rid():
 
 CHAT_LINE = re.compile(r"(?:@(\S+) )?:([^!\s]+)!\S+ PRIVMSG #(\S+) :(.*)", re.S)
 CHAT_REMOVED = re.compile(r"(?:@(\S+) )?:\S+ CLEARCHAT #(\S+) :(\S+)")
-# Chat bots are moderators too, and post rules with words like "ban" all day.
-CHAT_BOTS = {"nightbot", "streamelements", "streamlabs", "moobot", "fossabot", "wizebot", "sery_bot", "botrixoficial",
-             "coebot", "deepbot", "phantombot", "commanderroot", "soundalerts", "kofistreambot", "tangiabot", "own3d"}
 
 
 @functools.lru_cache(maxsize=64)
@@ -218,15 +215,6 @@ def find_word(text, words):
     pattern = _word_pattern(tuple(words))
     found = pattern.search(text) if pattern else None
     return found.group(0) if found else ""
-
-
-def is_moderator(tags, who):
-    """The streamer or a moderator, by the tags Twitch puts on a chat line; chat bots don't count."""
-    tags = dict(part.partition("=")[::2] for part in (tags or "").split(";"))
-    badges = {badge.partition("/")[0] for badge in tags.get("badges", "").split(",")}
-    if who in CHAT_BOTS or "bot-badge" in badges:
-        return False
-    return tags.get("mod") == "1" or bool(badges & {"broadcaster", "moderator", "lead_moderator", "staff"})
 
 
 class Channel:
@@ -1536,11 +1524,11 @@ class TwitchMiner:
         return True
 
     def _chat_message(self, line):
-        """One chat line: a warning (danger word, to you or by a moderator to everyone), a mention, or a word you follow."""
+        """One chat line: a warning (danger word and your name), a mention, or a word you follow."""
         found = CHAT_LINE.match(line)
         if not found:
             return
-        tags, who, channel, text = found.groups()
+        _, who, channel, text = found.groups()
         text = text.replace("\x01ACTION ", "").strip("\x01")[:300]
         me = self.login.lower()
         if who == me:
@@ -1553,7 +1541,7 @@ class TwitchMiner:
         url = f"https://www.twitch.tv/{channel}"
         to_me, mentioned = find_word(text, (me,)), find_word(text, (f"@{me}",))
         kept = None
-        if find_word(text, danger) and (to_me or is_moderator(tags, who) and "@" not in text):
+        if to_me and find_word(text, danger):
             kept = self.on_mention(who, channel, text, "warning")
             if self._tell_again(600, "danger", channel):
                 self.on_notify("twitch_danger", f"Warning by {who} at {channel}", text, url, kept, True)
