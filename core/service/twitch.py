@@ -71,6 +71,18 @@ class TwitchMixin:
         threading.Thread(target=self._sub_reminder_loop, name="sub-reminders", daemon=True).start()
         threading.Thread(target=self._twitch_alias_loop, name="twitch-alias", daemon=True).start()
 
+    def _twitch_region_note(self):
+        """What the Predictions tab says after Twitch refused a bet because of the country; "" when it never did."""
+        found = 0.0
+        for account in self._twitch_accounts():
+            miner = self._twitch_miners.get(account.get("login"))
+            found = max(found, miner.region_locked if miner and miner.region_locked
+                        else float((StreakStore(account.get("login") or "").load() or {}).get("region_locked") or 0))
+        if not found:
+            return ""
+        again = " The app tries again once a week." if getattr(self.config, "twitch_predictions", True) else ""
+        return f"Twitch refused a bet on {datetime.fromtimestamp(found):%d %b}: predictions aren't allowed in your country.{again}"
+
     def _twitch_mention(self, who, channel, text, account="", kind=""):
         """Log who mentioned (or, kind "warning", may be warning) you and keep it, so a restart doesn't lose it (the log starts empty). Returns its id."""
         entry = {"id": uuid.uuid4().hex, "at": time.time(), "who": who, "channel": channel, "text": text, "account": account,
@@ -464,7 +476,7 @@ class TwitchMixin:
                     pass
 
     def twitch_drops(self, payload=None):
-        """Every signed-in account's Twitch campaigns with progress, for Browse drops and the Main menu.
+        """Every signed-in account's Twitch campaigns with progress, for Browse drops and the Dashboard.
         {"refresh": true} checks Twitch again now; a twitch_drops event follows when that's done."""
         miners = dict(getattr(self, "_twitch_miners", {}) or {})
         refreshing = bool((payload or {}).get("refresh")) and bool(miners)

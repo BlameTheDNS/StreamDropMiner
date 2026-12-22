@@ -33,6 +33,8 @@ UA_WEB = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, 
 # persisted queries: operation name -> sha256 of the query Twitch's own apps send
 OPS = {
     "ChannelFollows": "eecf815273d3d949e5cf0085cc5084cd8a1b5b7b6f7990cf43cb0beadf546907",
+    "FollowButton_FollowUser": "800e7346bdf7e5278a3c1d3f21b2b56e2639928f86815677a7126b093b2fdd08",
+    "FollowButton_UnfollowUser": "f7dae976ebf41c755ae2d758546bfd176b4eeb856656098bb40e0a672ca0d880",
     "ChannelPointsContext": "7fe050e3761eb2cf258d70ee1a21cbd76fa8cf3d7e7b12fc437e7029d446b5e3",
     "ClaimCommunityPoints": "46aaeebe02c99afdf4fc97c7c0cba964124bf6b0af229395f1f6d1feed05b3d0",
     "CommunityMomentCallout_Claim": "e2d67415aead910f7f9ceb45a77b750a1e1d9622c936d832328a0689e054db62",
@@ -342,6 +344,33 @@ class TwitchClient:
             if not dig(follows, "pageInfo", "hasNextPage"):
                 break
         return channels
+
+    def channel_details(self, logins):
+        """{login: {id, name, image, live, viewers, game, last_live}} of the channels that exist."""
+        out = {}
+        for start in range(0, len(logins), 100):
+            data = self.query("query($logins: [String!]) { users(logins: $logins) { id login displayName profileImageURL(width: 50) "
+                              "stream { id viewersCount game { name } } lastBroadcast { startedAt } } }",
+                              {"logins": logins[start:start + 100]})
+            for user in data.get("users") or []:
+                if user and user.get("id") and user.get("login"):
+                    stream = user.get("stream")
+                    out[user["login"].lower()] = {
+                        "id": str(user["id"]), "name": user.get("displayName") or user["login"],
+                        "image": user.get("profileImageURL") or "", "live": bool(stream),
+                        "viewers": dig(stream, "viewersCount"), "game": dig(stream, "game", "name") or "",
+                        "last_live": dig(user, "lastBroadcast", "startedAt") or ""}
+        return out
+
+    def set_follow(self, channel_id, follow):
+        """Follow (without Twitch's own notifications) or unfollow a channel. Raises TwitchError when Twitch refuses."""
+        name = "FollowButton_FollowUser" if follow else "FollowButton_UnfollowUser"
+        target = {"targetID": str(channel_id), **({"disableNotifications": True} if follow else {})}
+        data = self.gql(name, {"input": target})
+        answer = data.get("followUser" if follow else "unfollowUser")
+        problem = dig(answer, "error", "code") or next(iter(data.get("__errors") or []), "")
+        if problem or not isinstance(answer, dict):
+            raise TwitchError(str(problem or "Twitch didn't confirm it"))
 
     def points_contexts(self, logins):
         """{login: {"balance": int|None, "claim_id": str|None, "points_enabled": bool, "bonus": float}} in batches.

@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace KickDropsMiner_WinUI.Models;
 
-/// <summary>A Twitch drop being farmed, as a row on the Main menu.</summary>
+/// <summary>A Twitch drop being farmed, as a row on the Dashboard.</summary>
 public sealed class TwitchDropRow
 {
     public string Title { get; init; } = "";

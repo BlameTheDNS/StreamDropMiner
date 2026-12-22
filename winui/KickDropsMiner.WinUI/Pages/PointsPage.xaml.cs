@@ -17,8 +17,8 @@ namespace KickDropsMiner_WinUI.Pages;
 public sealed partial class PointsPage : Page
 {
     private const string AllAccounts = "All accounts";
-    private static readonly string[] RangeLabels = ["7 days", "30 days", "90 days", "1 year", "All time"];
-    private static readonly int[] RangeDaysList = [7, 30, 90, 365, 0];
+    private static readonly string[] RangeLabels = ["1 day", "3 days", "7 days", "30 days", "90 days", "1 year", "All time"];
+    private static readonly int[] RangeDaysList = [1, 3, 7, 30, 90, 365, 0];
     private static readonly string[] StrategyValues = ["SMART", "MOST_VOTED", "HIGH_ODDS", "PERCENTAGE", "SMART_MONEY", "NUMBER_1", "NUMBER_2"];
     private static readonly string[] StrategyLabels = ["Smart", "Most voted", "High odds", "Best odds %", "Smart money", "Always side 1", "Always side 2"];
     private static readonly string[] FilterValues = ["NONE", "TOTAL_USERS", "TOTAL_POINTS", "DECISION_USERS", "DECISION_POINTS", "PERCENTAGE_USERS", "ODDS", "ODDS_PERCENTAGE", "TOP_POINTS"];
@@ -33,9 +33,6 @@ public sealed partial class PointsPage : Page
         "Always bets on the first side.",
         "Always bets on the second side.",
     ];
-    // History also has the last 1 and 3 days; the overview draws whole days
-    private static readonly string[] HistoryLabels = ["1 day", "3 days", .. RangeLabels];
-    private static readonly int[] HistoryDaysList = [1, 3, .. RangeDaysList];
     private static string _lastTab = "channels";
 
     /// <summary>Opens the page on this tab next time (for links from other pages).</summary>
@@ -57,8 +54,8 @@ public sealed partial class PointsPage : Page
         ChannelList.ItemsSource = _shown;
         _filling = true;
         RangeBox.ItemsSource = RangeLabels.ToList();
-        RangeBox.SelectedIndex = 1;
-        HistoryRange.ItemsSource = HistoryLabels.ToList();
+        RangeBox.SelectedIndex = 3;
+        HistoryRange.ItemsSource = RangeLabels.ToList();
         HistoryRange.SelectedIndex = 3;
         StrategyBox.ItemsSource = StrategyLabels.ToList();
         FilterBox.ItemsSource = FilterLabels.ToList();
@@ -444,7 +441,7 @@ public sealed partial class PointsPage : Page
             return;
         }
         var result = await AppServices.Bridge.SendCommandAsync("points_channel",
-            new { account = channel.Account, channel = channel.Channel, days = HistoryRange.SelectedIndex >= 0 ? HistoryDaysList[HistoryRange.SelectedIndex] : 30 });
+            new { account = channel.Account, channel = channel.Channel, days = RangeDays(HistoryRange) });
         if (result is not { } data || !data.TryGetProperty("series", out var series))
         {
             return;
@@ -474,6 +471,8 @@ public sealed partial class PointsPage : Page
             return;
         }
         var culture = CultureInfo.CurrentCulture;
+        RegionBar.Message = Str(data, "region_note");
+        RegionBar.IsOpen = RegionBar.Message.Length > 0;
         MadeText.Text = Num(data, "made").ToString("N0", culture);
         WonText.Text = Num(data, "won").ToString("N0", culture);
         LostText.Text = Num(data, "lost").ToString("N0", culture);

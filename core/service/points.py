@@ -333,6 +333,8 @@ class PointsMixin:
         month_start = int(datetime.now().astimezone().replace(day=1, hour=0, minute=0, second=0,
                                                                microsecond=0).timestamp() * 1000)
         start = 0 if days <= 0 else midnight - (days - 1) * DAY_MS
+        # 1 or 3 days: the last 24 or 72 hours, a point per quarter of an hour
+        recent = [now - n * 15 * 60 * 1000 for n in range(days * 96, -1, -1)] if 0 < days <= 3 else []
         rows, total_by_day, streaks = [], {}, 0
         first_day = None
         for account, channel in self._points_channels():
@@ -346,6 +348,15 @@ class PointsMixin:
             rows.append({"account": account, "channel": channel, "points": points, "today": today,
                          "last_seen": series[-1][0], "platform": "twitch",
                          "streak": any(p[0] >= midnight and len(p) > 2 and p[2] == "Watch Streak" for p in series)})
+            if recent:
+                # a channel seen for the first time in these hours had its points before, so it makes no jump
+                index, value = 0, series[0][1]
+                for at in recent:
+                    while index < len(series) and series[index][0] <= at:
+                        value = series[index][1]
+                        index += 1
+                    total_by_day[at] = total_by_day.get(at, 0) + value
+                continue
             # the channel's balance at the end of every day, carried forward
             day_from = max(start, series[0][0] - series[0][0] % DAY_MS) if days > 0 else series[0][0]
             first_day = day_from if first_day is None else min(first_day, day_from)
@@ -402,7 +413,8 @@ class PointsMixin:
         lost = sum(1 for e in found if e["kind"] == "lose")
         # a result counts as made too: history imported from the old miner can have the result alone
         made = max(sum(1 for e in found if e["kind"] == "prediction"), won + lost)
-        return {"ok": True, "predictions": found[:300], "won": won, "lost": lost, "made": made}
+        return {"ok": True, "predictions": found[:300], "won": won, "lost": lost, "made": made,
+                "region_note": self._twitch_region_note()}
 
     # ---- import --------------------------------------------------------------------------
 

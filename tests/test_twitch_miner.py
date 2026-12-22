@@ -4,6 +4,7 @@ import socket
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from core.twitch import miner as m
@@ -224,6 +225,82 @@ class PredictionTests(unittest.TestCase):
         miner._handle("predictions-user-v1.1", {"type": "prediction-result", "data": {"prediction": {
             "channel_id": "10", "event_id": "e1", "points": 50_000, "result": {"type": "WIN", "points_won": 120_000}}}})
         self.assertEqual(("win", "WIN: +70000"), out["points"][-1][4])
+
+    def test_a_blocked_country_gets_one_try_a_week(self):
+        def fresh(saved):
+            miner, out = make_miner({"twitch_predictions": True, "twitch_bet": BET})
+            miner.memory = FakeMemory(saved)
+            miner._recall_streaks()
+            miner.channels["10"].went_live("b")
+            for name in ("e1", "e2", "e3"):
+                miner._predictions[name] = {"event": {**event((80, 20), (10_000, 40_000)), "id": name}, "timer": None,
+                                            "placed": None, "channel": miner.channels["10"]}
+            return miner, out, []
+
+        class FakeMemory:
+            def __init__(self, saved):
+                self.saved = saved
+
+            def load(self):
+                return dict(self.saved)
+
+            def save(self, data):
+                self.saved = dict(data)
+
+        def refuse(tries):
+            def make(*args):
+                tries.append(args)
+                time.sleep(0.05)
+                raise m.tw.TwitchError("REGION_LOCKED")
+            return make
+
+        # three predictions closing at the same moment: only one bet goes out
+        miner, out, tries = fresh({})
+        miner.client.make_prediction = refuse(tries)
+        threads = [threading.Thread(target=miner._place_bet, args=(name,)) for name in ("e1", "e2", "e3")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(1, len(tries))
+        self.assertIn("your country", out["logs"][-1])
+
+        # after a restart it's still known, and a new prediction isn't even waited for
+        saved = miner.memory.saved
+        miner, out, tries = fresh(saved)
+        miner.client.make_prediction = refuse(tries)
+        miner._prediction_event("10", "event-created", {**event((80, 20), (10_000, 40_000)), "id": "e4"})
+        miner._place_bet("e1")
+        self.assertIsNone(miner._predictions["e4"]["timer"])
+        self.assertEqual(([], []), (tries, out["logs"]))
+
+        # a week later: one try, and when Twitch takes it the note is gone
+        miner, out, tries = fresh({"region_locked": time.time() - m.REGION_RETRY_SECONDS - 1})
+        miner.client.make_prediction = lambda *args: tries.append(args)
+        miner._place_bet("e1")
+        self.assertEqual((1, 0.0), (len(tries), miner.region_locked))
+        self.assertNotIn("region_locked", miner.memory.saved)
+
+    def test_the_note_only_shows_after_a_refusal(self):
+        from core.service import twitch as service
+        app = SimpleNamespace(_twitch_accounts=lambda: [{"login": "me"}], _twitch_miners={}, config=SimpleNamespace(twitch_predictions=True))
+        note = lambda saved: service.TwitchMixin._twitch_region_note(app)  # noqa: E731
+        for saved, shown in (({}, False), ({"10": {"stream": "b"}}, False), ({"region_locked": 1787360000}, True)):
+            with mock.patch.object(service.StreakStore, "load", lambda _self, saved=saved: saved):
+                self.assertEqual(shown, "your country" in note(saved))
+        app._twitch_miners["me"] = SimpleNamespace(region_locked=time.time())
+        app.config.twitch_predictions = False
+        self.assertNotIn("once a week", note({}))
+
+    def test_other_refusals_do_not_count_as_a_blocked_country(self):
+        miner, out = make_miner({"twitch_predictions": True, "twitch_bet": BET})
+        miner.client.make_prediction = mock.Mock(side_effect=m.tw.TwitchError("NOT_ENOUGH_POINTS"))
+        miner.channels["10"].went_live("b")
+        miner._predictions["e1"] = {"event": event((80, 20), (10_000, 40_000)), "timer": None, "placed": None,
+                                    "channel": miner.channels["10"]}
+        miner._place_bet("e1")
+        self.assertEqual(0.0, miner.region_locked)
+        self.assertIn("NOT_ENOUGH_POINTS", out["logs"][-1])
 
 
 def campaign(cid, game, game_id, ends, drops, allowed=None, connected=True):

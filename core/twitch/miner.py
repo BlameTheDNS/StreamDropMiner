@@ -89,7 +89,7 @@ def cares_about(campaign, settings):
 
 
 def wanted_campaigns(campaigns, settings, now=None):
-    """Campaigns to farm, most wanted first: your own order (the arrows on the Main menu), then campaigns you
+    """Campaigns to farm, most wanted first: your own order (the arrows on the Dashboard), then campaigns you
     added, then games on the auto-add list in that order, then ending soonest.
     Each comes with whether it may be watched on channels you don't follow."""
     games = [str(g).lower() for g in settings.get("auto_add_games") or []]
@@ -111,6 +111,9 @@ def wanted_campaigns(campaigns, settings, now=None):
         out.append((key, c.get("ends_at") or "9999", c["id"], c, anywhere))
     out.sort(key=lambda item: item[:3])
     return [(c, anywhere) for *_, c, anywhere in out]
+
+
+REGION_RETRY_SECONDS = 7 * 24 * 3600  # Twitch refused a bet for the country: try again after this
 
 
 def choose_bet(event, balance, bet):
@@ -266,6 +269,9 @@ class TwitchMiner:
         self.on_around = on_around or (lambda mention, side, lines: None)  # chat "before" or "after" a kept mention
         self._chat_recent = {}  # channel -> its last few messages
         self._chat_waiting = []  # mentions still collecting what is said after them: [id, channel, messages left, until]
+        self.region_locked = 0.0  # when Twitch last refused a bet because of the country; 0 = it didn't
+        self._bet_lock = threading.Lock()  # one bet at a time: a refusal for the country stops the ones waiting
+        self._follows_at = float("inf")  # when the followed channels are loaded again
         self._told = {}  # (kind, channel, ...) -> when a chat line like that was last told
         self._chat_words = (None, (), ())  # (read at, words, danger words)
         self.memory = memory  # load()/save(dict): which streaks are done, so a restart doesn't start over
@@ -278,7 +284,7 @@ class TwitchMiner:
         self.campaigns = {}  # id -> parse_campaign dict with progress
         self.drop_target = None  # (Channel, campaign id) being watched for a drop
         self._extra = {}  # channel id -> Channel watched for drops but not followed
-        self._manual = {}  # channel login -> Channel added with Add link on the Main menu
+        self._manual = {}  # channel login -> Channel added with Add link on the Dashboard
         self.on_manual = on_manual  # (channel login, seconds watched): time on an Add link channel
         self._skip_until = {}  # channel id -> monotonic time: no drop progress there, leave it alone
         self._drop_watch = {"channel": "", "since": 0.0, "progress_at": 0.0}
@@ -434,6 +440,10 @@ class TwitchMiner:
         threading.Thread(target=self._chat_loop, args=(gen,), name=f"twitch-chat-{self.login}", daemon=True).start()
         threading.Thread(target=self._socket_manager, args=(gen,), name=f"twitch-ws-{self.login}", daemon=True).start()
 
+    def follows_changed(self):
+        """You followed or unfollowed channels in the app: load the list again now."""
+        self._follows_at = 0.0
+
     def _load_channels(self, first=False):
         follows = self._call(self.client.follows)
         with self._lock:
@@ -496,6 +506,8 @@ class TwitchMiner:
     def _recall_streaks(self):
         """What was watched of each stream before the restart. A new stream starts at zero by itself."""
         saved = self.memory.load() if self.memory else {}
+        self._remembered = dict(saved or {})  # what is on disk now
+        self.region_locked = float((saved or {}).get("region_locked") or 0)
         with self._lock:
             for cid, entry in (saved or {}).items():
                 c = self.channels.get(cid)
@@ -509,6 +521,8 @@ class TwitchMiner:
         with self._lock:
             state = {c.id: {"stream": c.broadcast_id, "watched": min(c.watched, STREAK_SECONDS), "done": c.streak_done}
                      for c in self.channels.values() if c.broadcast_id and (c.watched or c.streak_done)}
+            if self.region_locked:
+                state["region_locked"] = self.region_locked
         self._remembered_at = time.monotonic()
         if state != self._remembered:
             self._remembered = state
@@ -518,7 +532,7 @@ class TwitchMiner:
                 pass
 
     def _housekeeping(self):
-        next_follows = time.monotonic() + 60 * 60
+        self._follows_at = time.monotonic() + 60 * 60
         next_live = time.monotonic() + 10 * 60
         self._gift_sync_at = time.monotonic() + 5
         self._drops_at = time.monotonic() + 3  # the followed channels are loaded: check drops right away
@@ -545,14 +559,14 @@ class TwitchMiner:
             if now >= next_live:
                 next_live = now + 10 * 60
                 self._call(self._refresh_live)
-            if now >= next_follows:
-                next_follows = now + 60 * 60
+            if now >= self._follows_at:
+                self._follows_at = now + 60 * 60
                 self._load_channels()
             if self.state != "running":
                 return
             # wake within a second when a refresh asks for a check now
             for _ in range(15):
-                if min(self._drops_at, self._target_at) <= time.monotonic() or self._sleep(1):
+                if min(self._drops_at, self._target_at, self._follows_at) <= time.monotonic() or self._sleep(1):
                     break
 
     def _check_manual(self):
@@ -947,7 +961,7 @@ class TwitchMiner:
             if entry["timer"] and not entry["placed"]:
                 entry["timer"].cancel()
             return
-        if entry["timer"] or not self.settings().get("twitch_predictions", True):
+        if entry["timer"] or not self.settings().get("twitch_predictions", True) or self._bets_blocked():
             return
         bet = self.settings().get("twitch_bet") or {}
         try:
@@ -960,13 +974,22 @@ class TwitchMiner:
         entry["timer"].start()
         self._log(f"{c.name}: prediction \"{event.get('title', '')}\" opened, betting in {int(wait)}s.", c)
 
+    def _bets_blocked(self):
+        """Twitch refused a bet for the country less than a week ago."""
+        return time.time() - self.region_locked < REGION_RETRY_SECONDS
+
     def _place_bet(self, event_id):
+        with self._bet_lock:
+            self._place_bet_now(event_id)
+
+    def _place_bet_now(self, event_id):
         if self._stop.is_set():
             return
         entry = self._predictions.get(event_id) or {}
         event, c = entry.get("event") or {}, entry.get("channel")
         settings = self.settings()
-        if not c or event.get("status") != "ACTIVE" or entry.get("placed") or not settings.get("twitch_predictions", True):
+        if not c or event.get("status") != "ACTIVE" or entry.get("placed") or not settings.get("twitch_predictions", True) \
+                or self._bets_blocked():
             return
         if not c.online:
             self._log(f"{c.name}: skipped the prediction, the stream is offline.", c)
@@ -981,8 +1004,16 @@ class TwitchMiner:
         except tw.SignInNeeded:
             raise
         except Exception as exc:
+            if "REGION_LOCKED" in str(exc):
+                self.region_locked = time.time()
+                self._remember_streaks(now=True)
+                self._log(f"{c.name}: Twitch doesn't allow predictions in your country. Trying again in a week.", c)
+                return
             self._log(f"{c.name}: prediction failed: {exc}", c)
             return
+        if self.region_locked:
+            self.region_locked = 0.0
+            self._remember_streaks(now=True)
         entry["placed"] = {"outcome": outcome.get("title", ""), "points": amount}
         title = outcome.get("title", "")
         self._log(f"{c.name}: placed {amount:,} points on {title} - \"{event.get('title', '')}\".", c)

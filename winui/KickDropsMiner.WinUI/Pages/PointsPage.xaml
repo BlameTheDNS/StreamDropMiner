@@ -232,6 +232,7 @@
             <!-- Predictions: the strategy and what it did -->
             <ScrollViewer x:Name="PredictionsPanel" Visibility="Collapsed">
                 <StackPanel Spacing="14" MaxWidth="900" HorizontalAlignment="Left">
+                    <InfoBar x:Name="RegionBar" IsClosable="False" IsOpen="False" Severity="Warning" />
                     <Border Padding="16" Style="{StaticResource Card}">
                         <StackPanel Spacing="12">
                             <ToggleSwitch x:Name="PredictionsSwitch" Header="Make predictions with channel points" Toggled="BetSetting_Changed" />

@@ -3,7 +3,7 @@ using Microsoft.UI.Xaml.Media;
 
 namespace KickDropsMiner_WinUI.Models;
 
-/// <summary>One row of the Twitch queue column on the Main menu: a channel added with Add link,
+/// <summary>One row of the Twitch queue column on the Dashboard: a channel added with Add link,
 /// a campaign in priority order, the "more campaigns" note, or a campaign that needs a linked account.</summary>
 public sealed record TwitchQueueRow
 {

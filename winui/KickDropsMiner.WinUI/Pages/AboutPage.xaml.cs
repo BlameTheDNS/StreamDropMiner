@@ -420,7 +420,7 @@ public sealed partial class AboutPage : Page
         var signedIn = AppServices.State.TwitchLogins.Count > 0;
         TwitchNote.Text = !signedIn
             ? "Add a Twitch account on the Accounts page to see its drops."
-            : "Farmed and claimed by themselves. Put first moves a campaign to the front; the full order is on the Main menu.";
+            : "Farmed and claimed by themselves. Put first moves a campaign to the front; the full order is on the Dashboard.";
         var pick = FillTwitchAccounts();
         var list = new List<Campaign>();
         if (AppServices.State.TwitchDrops is { } accounts)

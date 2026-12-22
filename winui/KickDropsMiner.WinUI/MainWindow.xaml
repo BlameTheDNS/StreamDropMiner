@@ -52,7 +52,7 @@
             SelectionChanged="NavView_SelectionChanged">
             <NavigationView.MenuItems>
                 <NavigationViewItem
-                    Content="Main Menu"
+                    Content="Dashboard"
                     IsSelected="True"
                     Tag="main">
                     <NavigationViewItem.Icon>
@@ -62,6 +62,11 @@
                 <NavigationViewItem Content="Browse Drops" Tag="drops">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE8B7;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Following" Tag="following">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8FA;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="Twitch Points" Tag="points">
@@ -82,11 +87,6 @@
                 <NavigationViewItem Content="Logging" Tag="logging">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE9D9;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="Accounts" Tag="accounts">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE77B;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
@@ -126,6 +126,11 @@
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="day streak" />
                         </StackPanel>
                     </Grid>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Accounts" Tag="accounts">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE77B;" />
+                    </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Tag="settings" AutomationProperties.Name="Settings">
                     <NavigationViewItem.Content>

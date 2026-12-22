@@ -191,6 +191,9 @@ public sealed partial class MainWindow : Window
                 case "drops":
                     NavFrame.Navigate(typeof(AboutPage));
                     break;
+                case "following":
+                    NavFrame.Navigate(typeof(FollowingPage));
+                    break;
                 case "points":
                     NavFrame.Navigate(typeof(PointsPage));
                     break;
