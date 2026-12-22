@@ -390,7 +390,7 @@ public sealed class AppState : INotifyPropertyChanged
                 }
                 else if (typeValue == "notify")
                 {
-                    Notifier.Show(ReadString(eventElement, "title"), ReadString(eventElement, "message"));
+                    Notifier.Show(ReadString(eventElement, "title"), ReadString(eventElement, "message"), ReadString(eventElement, "url"));
                 }
                 else if ((typeValue == "state" || typeValue == "progress") && eventElement.TryGetProperty("state", out var state))
                 {

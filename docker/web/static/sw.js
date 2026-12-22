@@ -19,10 +19,11 @@ self.addEventListener("push", (event) => {
   }));
 });
 
-// A tap on a notification opens the app (or brings it to the front).
+// A tap on a notification opens the app (or brings it to the front), or the Twitch channel it is about.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = new URL((event.notification.data && event.notification.data.url) || "./", self.registration.scope).href;
+  if (!url.startsWith(self.registration.scope)) { event.waitUntil(self.clients.openWindow(url)); return; }
   event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
     for (const client of open) {
       if (client.url.startsWith(self.registration.scope) && "focus" in client) return client.focus();

@@ -578,10 +578,13 @@ class OldMinerParityTests(unittest.TestCase):
     def test_a_mention_is_told_once_a_minute(self):
         miner, _ = make_miner()
         told = []
+        kept = []
         miner.on_notify = lambda *args: told.append(args)
+        miner.on_mention = lambda *args: kept.append(args)
         for _ in range(2):
             miner._mention(":mantax!m@m.tmi.twitch.tv PRIVMSG #shroud :hey @miranov: hi!")
-        self.assertEqual([("twitch_mention", "mantax mentions you at shroud", "hey @miranov: hi!")], told)
+        self.assertEqual([("twitch_mention", "mantax mentions you at shroud", "hey @miranov: hi!", "https://www.twitch.tv/shroud")], told)
+        self.assertEqual([("mantax", "shroud", "hey @miranov: hi!")] * 2, kept)  # every one is kept
 
     def test_filter_comes_along_from_run_py(self):
         from core.config import _bet

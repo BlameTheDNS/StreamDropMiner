@@ -39,10 +39,11 @@ function bar(percent, color) {
   return h("div", { class: "bar" }, h("i", { style: `width:${Math.max(0, Math.min(100, percent))}%;background:${color}` }));
 }
 
-function toast(title, message) {
-  const el = h("div", { class: "toast" }, h("b", {}, title), message || "");
+function toast(title, message, url) {
+  const el = h("div", { class: "toast" }, h("b", {}, title), message || "",
+    /^https:\/\//.test(url || "") ? h("div", {}, h("a", { href: url, target: "_blank", rel: "noopener" }, "Open chat")) : null);
   $("toasts").append(el);
-  setTimeout(() => el.remove(), 6000);
+  setTimeout(() => el.remove(), url ? 20000 : 6000);
 }
 
 async function command(name, payload = {}) {
@@ -1953,7 +1954,7 @@ function connect() {
       case "state": applyState(event.state); break;
       case "log": addLog(event.log); break;
       case "log_history": showLogHistory(event.logs || []); break;
-      case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message); break;
+      case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message, event.url); break;
       case "reward_history": rewardHistory = event.history || []; renderHistory(); renderToday(); break;
       case "drop_history": dropHistory = event.history || []; renderDrops(); renderToday(); break;
       case "twitch_drops": loadTwitchDrops(); break;

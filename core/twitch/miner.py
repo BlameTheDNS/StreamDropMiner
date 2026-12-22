@@ -236,12 +236,13 @@ class TwitchMiner:
     """Runs in its own threads until stop(). Everything it finds goes out through the callbacks."""
 
     def __init__(self, store, settings, on_log, on_points, on_subs, on_status=None, on_drops=None, on_claimed=None,
-                 on_watch=None, on_manual=None, memory=None, on_notify=None):
+                 on_watch=None, on_manual=None, memory=None, on_notify=None, on_mention=None):
         """store: load() -> {access_token, refresh_token, device_id, user_id, login}, save(dict).
         settings: () -> dict of the twitch_* switches. on_log(message, channel). on_points(login, channel,
         balance, reason, event). on_subs(subs, first_sync). on_status()."""
         self.store, self.settings = store, settings
-        self.on_notify = on_notify or (lambda event, title, message: None)
+        self.on_notify = on_notify or (lambda event, title, message, url="": None)
+        self.on_mention = on_mention or (lambda who, channel, text: None)
         self._mentioned = {}  # channel -> when the last mention there was told
         self.memory = memory  # load()/save(dict): which streaks are done, so a restart doesn't start over
         self._remembered, self._remembered_at = {}, 0.0
@@ -1502,11 +1503,12 @@ class TwitchMiner:
         if not found:
             return
         who, channel, text = found.groups()
-        self._log(f"{who} at {channel}: {text[:300]}", channel)
+        self._log(f"{who} mentioned you at {channel}: {text[:300]}", channel)
+        self.on_mention(who, channel, text[:300])
         now = time.monotonic()
         if now - self._mentioned.get(channel, -60) >= 60:
             self._mentioned[channel] = now
-            self.on_notify("twitch_mention", f"{who} mentions you at {channel}", text[:300])
+            self.on_notify("twitch_mention", f"{who} mentions you at {channel}", text[:300], f"https://www.twitch.tv/{channel}")
 
     # ---- chat ----------------------------------------------------------------------------
 

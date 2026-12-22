@@ -49,7 +49,16 @@ public partial class App : Application
         }
 
         Notifier.Register();
-        Notifier.Activated += () => _window?.DispatcherQueue.TryEnqueue(ShowMainWindow);
+        Notifier.Activated += url => _window?.DispatcherQueue.TryEnqueue(() =>
+        {
+            // a chat mention opens its Twitch channel; everything else opens the app
+            if (url.StartsWith("https://www.twitch.tv/", StringComparison.Ordinal) && Uri.TryCreate(url, UriKind.Absolute, out var address))
+            {
+                _ = Windows.System.Launcher.LaunchUriAsync(address);
+                return;
+            }
+            ShowMainWindow();
+        });
 
         _window = new MainWindow();
         MainWindow = _window;

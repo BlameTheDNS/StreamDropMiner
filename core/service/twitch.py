@@ -8,6 +8,8 @@ from core.twitch.miner import TwitchMiner
 TWITCH_ACCOUNTS_DIR = os.path.join(DATA_DIR, "twitch", "accounts")
 POINTS_EMIT_SECONDS = 20  # the Points page refreshes at most this often from live points
 TWITCH_DROPS_CACHE = "twitch_drops_cache.json"  # Browse drops' Twitch list, as last seen
+MENTIONS_FILE = os.path.join(DATA_DIR, "twitch", "mentions.json")
+MENTIONS_KEPT = 100
 
 
 class TokenStore:
@@ -64,8 +66,37 @@ class TwitchMixin:
 
     def _twitch_start_later(self):
         time.sleep(3)
+        self._twitch_old_mentions()
         self._twitch_sync_miners()
         threading.Thread(target=self._twitch_alias_loop, name="twitch-alias", daemon=True).start()
+
+    def _twitch_mention(self, who, channel, text):
+        """Keep who mentioned you, so a restart doesn't lose it (the log starts empty)."""
+        with self._lock:
+            kept = (self._twitch_mentions() + [{"at": time.time(), "who": who, "channel": channel, "text": text}])[-MENTIONS_KEPT:]
+            try:
+                os.makedirs(os.path.dirname(MENTIONS_FILE), exist_ok=True)
+                with open(MENTIONS_FILE + ".tmp", "w", encoding="utf-8") as handle:
+                    json.dump(kept, handle)
+                os.replace(MENTIONS_FILE + ".tmp", MENTIONS_FILE)
+            except OSError as exc:
+                debug_print(f"DEBUG: Saving a mention failed: {exc}")
+
+    def _twitch_mentions(self):
+        try:
+            with open(MENTIONS_FILE, encoding="utf-8") as handle:
+                found = json.load(handle)
+        except (OSError, ValueError):
+            return []
+        return [m for m in found if isinstance(m, dict) and isinstance(m.get("at"), (int, float))] if isinstance(found, list) else []
+
+    def _twitch_old_mentions(self):
+        """After a start: put last week's mentions back in the log, with their own date."""
+        for m in self._twitch_mentions():
+            if time.time() - m["at"] < 7 * 86400:
+                when = datetime.fromtimestamp(m["at"])
+                self._log(f"{when.day} {when.strftime('%b %H:%M')}: {m.get('who')} mentioned you at {m.get('channel')}: {m.get('text')}",
+                          "Twitch points", m.get("channel"), platform="twitch")
 
     def _twitch_alias_loop(self):
         """An imported account that is really a signed-in one gets merged into it (once its balances are in)."""
@@ -300,7 +331,8 @@ class TwitchMixin:
                 continue
             miner = TwitchMiner(
                 store, self._twitch_settings, memory=StreakStore(login),
-                on_notify=lambda event, title, message: self._notify(title, message, event=event, platform="twitch"),
+                on_notify=lambda event, title, message, url="": self._notify(title, message, event=event, platform="twitch", url=url),
+                on_mention=self._twitch_mention,
                 on_log=lambda message, channel, login=login: self._log(message, "Twitch points", channel, platform="twitch"),
                 on_points=self._twitch_points,
                 on_subs=lambda subs, first: self.add_subscriptions(subs, notify_new=not first),

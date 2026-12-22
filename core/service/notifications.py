@@ -8,36 +8,38 @@ from core import webpush
 class NotificationsMixin:
     """Part of WinUIBackend: notifications (app, Discord, Pushover) and the Docker viewer."""
 
-    def _notify(self, title, message, event=None, platform="kick"):
+    def _notify(self, title, message, event=None, platform="kick", url=""):
         """Show a notification in the app and send it to Discord and Pushover, as Settings routes the event.
-        platform: kick, twitch, or None for the app itself (updates); each platform can be switched off."""
+        platform: kick, twitch, or None for the app itself (updates); each platform can be switched off.
+        url: what a tap opens, instead of the app."""
         if platform and not getattr(self.config, f"notify_{platform}", True):
             return
         if platform:
             title = f"{'Twitch' if platform == 'twitch' else 'Kick'} · {title}"
         if getattr(self.config, "notifications", True) and notify.wants(self.config, event, "app"):
-            self.emit({"type": "notify", "title": title, "message": message})
+            self.emit({"type": "notify", "title": title, "message": message, **({"url": url} if url else {})})
         pwa = notify.wants(self.config, event, "pwa") and bool(webpush.devices())
         if pwa and getattr(self.config, "notify_pwa_first", False):
             # the installed app first; Discord and Pushover only when no device got it
             def push_then_rest():
-                if not self._push(title, message):
-                    self._notify_rest(title, message, event)
+                if not self._push(title, message, url=url):
+                    self._notify_rest(title, message, event, url)
             threading.Thread(target=push_then_rest, daemon=True).start()
             return
         if pwa:
-            threading.Thread(target=self._push, args=(title, message), daemon=True).start()
-        self._notify_rest(title, message, event)
+            threading.Thread(target=self._push, args=(title, message, None, url), daemon=True).start()
+        self._notify_rest(title, message, event, url)
 
-    def _push(self, title, message, only=None):
-        delivered = webpush.send(title, message, only=only)
+    def _push(self, title, message, only=None, url=""):
+        delivered = webpush.send(title, message, url=url or "./", only=only)
         if webpush.last_error:
             self._log(f"Push to the installed app failed: {webpush.last_error}", "Notifications", "")
         return delivered
 
-    def _notify_rest(self, title, message, event):
+    def _notify_rest(self, title, message, event, url=""):
         try:
-            notify.queue(self.config, title, message, event=event)
+            # Discord and Pushover make the address tappable
+            notify.queue(self.config, title, f"{message}\n{url}" if url else message, event=event)
         except Exception as exc:
             debug_print(f"DEBUG: Sending notification failed: {exc}")
 

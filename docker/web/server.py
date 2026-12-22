@@ -144,7 +144,7 @@ class EventHub:
                 self._pending_state = event.get("state")
             return
         if event.get("type") == "notify":
-            forward_notification(event.get("title", ""), event.get("message", ""))
+            forward_notification(event.get("title", ""), "\n".join(p for p in (event.get("message", ""), event.get("url")) if p))
         if event.get("type") == "log" and isinstance(event.get("log"), dict):
             # Also in `docker logs`, so problems can be read without opening the page.
             entry = event["log"]
