@@ -1943,9 +1943,33 @@ $("subs-refresh").onclick = loadSubs;
 showSubsTab("active");
 showPointsTab("channels");
 
+// After an update of the container an open page (or installed app, which stays in memory) is still the old
+// one: reload it, once no window is open and nothing is being typed.
+let outdated = false;
+let buildChecked = Date.now();
+function reloadWhenIdle() {
+  const busy = document.querySelector(".modal-back:not(.hidden)")
+    || document.activeElement?.matches?.("input:not([type=checkbox]):not([type=radio]), textarea, select");
+  if (outdated && !busy) location.reload();
+}
+async function checkBuild(now) {
+  if (outdated) { reloadWhenIdle(); return; }
+  if (!info.build || (!now && Date.now() - buildChecked < 30000)) return;
+  buildChecked = Date.now();
+  try {
+    const found = await (await fetch("api/info", { cache: "no-store" })).json();
+    outdated = !!found.build && found.build !== info.build;
+    reloadWhenIdle();
+  } catch { /* offline or restarting: checked again later */ }
+}
+document.addEventListener("visibilitychange", () => (document.hidden ? reloadWhenIdle() : checkBuild()));
+window.addEventListener("pageshow", (event) => { if (event.persisted) checkBuild(); });
+window.addEventListener("focus", () => checkBuild());
+setInterval(() => { if (!document.hidden) checkBuild(); }, 15000);
+
 function connect() {
   const source = new EventSource("api/events");
-  source.onopen = () => { $("conn").textContent = "Connected"; $("conn").className = "conn ok"; };
+  source.onopen = () => { $("conn").textContent = "Connected"; $("conn").className = "conn ok"; checkBuild(true); };
   source.onerror = () => { $("conn").textContent = "Reconnecting…"; $("conn").className = "conn bad"; };
   source.onmessage = (message) => {
     let event;

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import collections
+import hashlib
 import hmac
 import io
 import json
@@ -172,6 +173,17 @@ class EventHub:
                 self._broadcast({"type": "state", "state": state})
 
 
+def page_build(folder):
+    """A stamp of the page's own files. Open pages compare it, and reload themselves after an update."""
+    stamp = hashlib.sha256()
+    for name in sorted(os.listdir(folder)):
+        path = os.path.join(folder, name)
+        if os.path.isfile(path):
+            with open(path, "rb") as file:
+                stamp.update(name.encode() + b"\0" + file.read())
+    return stamp.hexdigest()[:12]
+
+
 NOTES_DIR = os.path.join(APP_DIR, "docs", "release-notes")
 
 
@@ -288,6 +300,7 @@ def forward_notification(title, message):
 
 
 HUB = EventHub()
+PAGE_BUILD = page_build(STATIC_DIR) + "-" + os.environ.get("KDM_VERSION", "dev")
 BACKEND = None  # created in main() so the server is listening before Chrome starts
 
 
@@ -359,7 +372,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/info":
             return self._send_json(200, {"lite": LITE, "vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_token": VNC_TOKEN, "password": bool(PASSWORD),
                                           "low_bandwidth": LOW_BANDWIDTH,
-                                          "version": os.environ.get("KDM_VERSION", "dev"),
+                                          "version": os.environ.get("KDM_VERSION", "dev"), "build": PAGE_BUILD,
                                           "latest": UPDATES.latest})
         return self._static(path)
 
