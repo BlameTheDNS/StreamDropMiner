@@ -89,11 +89,6 @@
                         <FontIcon Glyph="&#xE9D9;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="Accounts" Tag="accounts">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE77B;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
                 <!-- Kick level and streak of one Kick account, from Kick's API; a picker when there are several -->
@@ -131,6 +126,11 @@
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="day streak" />
                         </StackPanel>
                     </Grid>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Accounts" Tag="accounts">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE77B;" />
+                    </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Tag="settings" AutomationProperties.Name="Settings">
                     <NavigationViewItem.Content>
