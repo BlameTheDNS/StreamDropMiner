@@ -2137,7 +2137,7 @@ $("nav-version").addEventListener("click", (e) => { e.stopPropagation(); showWha
 function renderNotifyTable(settings) {
   const names = settings.notify_event_names || {};
   const routes = settings.notify_events || {};
-  const channels = [["app", "In app"], ["pwa", "Installed app"], ["discord", "Discord"], ["pushover", "Pushover"]];
+  const channels = [["app", "In app"], ["pwa", "Browser or app"], ["discord", "Discord"], ["pushover", "Pushover"]];
   const configured = { app: true, pwa: (pushState?.devices || []).length > 0, discord: !!settings.discord_set, pushover: !!settings.pushover_set };
   const head = h("tr", {}, h("th", {}, "Event"), ...channels.map(([key, label]) =>
     h("th", { title: configured[key] ? "" : "Not set up yet" }, label, configured[key] ? "" : " (not set)")));
@@ -2165,14 +2165,113 @@ function pushKey(text) {
   return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
 }
 
-// A name for this device in the list: "iPhone · Safari", "Windows · Edge" and so on.
+// Which device and browser this is, for the device list and the help with allowing notifications.
+function thisBrowser(ua = navigator.userAgent, nav = navigator) {
+  const ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && nav.maxTouchPoints > 1);  // an iPad calls itself a Mac
+  const os = /iPhone/.test(ua) ? "iPhone" : ipad ? "iPad" : /Android/.test(ua) ? "Android"
+    : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : /Linux|CrOS/.test(ua) ? "Linux" : "";
+  const name = /SamsungBrowser\//.test(ua) ? "Samsung Internet" : /OPR\//.test(ua) ? "Opera" : /Edg(A|iOS)?\//.test(ua) ? "Edge"
+    : /Firefox\/|FxiOS\//.test(ua) ? "Firefox" : nav.brave ? "Brave" : /Chrome\/|CriOS\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  return { os, name, ios: os === "iPhone" || os === "iPad", installed: matchMedia("(display-mode: standalone)").matches || !!nav.standalone };
+}
+
+// A name for this device in the list: "iPhone · app", "Windows · Edge" and so on.
 function deviceName() {
-  const ua = navigator.userAgent;
-  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android"
-    : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "Device";
-  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
-  const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone ? "app" : browser;
-  return [os, installed].filter(Boolean).join(" · ");
+  const { os, name, installed } = thisBrowser();
+  return [os || "Device", installed ? "app" : name].filter(Boolean).join(" · ");
+}
+
+// Where to click to allow notifications, per browser: { title, steps, picture }. The picture's marks carry the step numbers.
+function notificationHelp(b, asking) {
+  const browser = b.name || "your browser", back = "Come back here and press Turn on";
+  if (b.ios && !b.installed) {
+    return { title: `On ${b.os} this works from the Home Screen`, picture: { bar: "share", row: "Add to Home Screen", control: "plus" },
+      steps: ["Tap the Share button (it can be under ⋯)", "Tap Add to Home Screen", "Open StreamDrop Miner from there and turn it on here"] };
+  }
+  if (asking) {
+    return { title: `${b.name || "Your browser"} is asking now`, picture: { bar: "", row: "Show notifications?", control: "allow" },
+      steps: ["Press Allow in the question", ...(b.ios || b.os === "Android" || b.name === "Safari" ? [] : ["No question? Click the bell in the address bar"])] };
+  }
+  const blocked = (steps, picture) => ({ title: `Notifications are blocked ${b.installed ? "for this app" : `in ${browser}`}`, steps: [...steps, back], picture });
+  if (b.ios) return blocked([`Open the ${b.os}'s Settings and tap Notifications`, "Tap StreamDrop Miner and allow notifications"], { head: "Settings › Notifications", row: "Allow Notifications", control: "toggle" });
+  if (b.os === "Android" && b.installed) return blocked(["Hold the app's icon on your Home Screen and tap App info", "Tap Notifications and switch them on"], { head: "App info", row: "Notifications", control: "toggle" });
+  if (b.name === "Samsung Internet") return blocked(["Open the menu at the bottom and tap Settings", "Find Notifications and allow this site"], { head: "Settings › Notifications", row: location.host, control: "toggle" });
+  if (b.os === "Android") return blocked(["Tap the icon left of the address", "Tap Permissions, then switch Notifications on"], { bar: b.name === "Firefox" ? "lock" : "tune", row: "Notifications", control: "toggle" });
+  if (b.name === "Safari") return blocked(["In the menu bar, open Safari › Settings › Websites", "Choose Notifications and set this site to Allow"], { head: "Settings › Websites", row: location.host, control: "select" });
+  if (b.name === "Firefox") return blocked(["Click the crossed-out icon left of the address", "Click the × next to Blocked"], { bar: "blocked", row: "Notifications: Blocked", control: "x" });
+  if (b.installed) return blocked(["Open the ⋯ menu at the top of this window and choose the app or site info", "Switch Notifications on"], { bar: "menu", row: "Notifications", control: "toggle" });
+  if (b.name === "Edge") return blocked(["Click the lock left of the address and open Permissions for this site", "Set Notifications to Allow"], { bar: "lock", row: "Notifications", control: "select" });
+  return blocked(["Click the icon left of the address", "Switch Notifications on"], { bar: "tune", row: "Notifications", control: "toggle" });
+}
+
+const HELP_ICONS = {
+  tune: '<path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="3"/><circle cx="8" cy="16" r="3"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  blocked: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4M3 3l18 18"/>',
+  menu: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  share: '<path d="M12 3v12M8 7l4-4 4 4M7 11H5v10h14V11h-2"/>',
+  plus: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/>',
+  toggle: '<rect x="1" y="6" width="22" height="12" rx="6"/><circle cx="17" cy="12" r="3.5"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+};
+function helpIcon(name) {
+  const icon = h("span", { class: "nh-icon" });
+  icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${HELP_ICONS[name]}</svg>`;
+  return icon;
+}
+// The browser drawn small, with the spots to click marked; the steps beside it say the same.
+function notificationHelpBox(help) {
+  const { bar, head, row, control } = help.picture;
+  let n = 0;
+  const number = () => h("span", { class: "nh-n" }, String(++n));
+  const mark = (content) => h("span", { class: "nh-hit" }, content);
+  const address = h("span", { class: "nh-address" }, location.host);
+  const spot = bar ? [number(), mark(helpIcon(bar))] : [];
+  if (head) n = 1;  // step 1 is getting to this screen
+  const top = head ? h("div", { class: "nh-bar" }, h("b", {}, head))
+    : h("div", { class: "nh-bar" }, ...(bar === "menu" || bar === "share" ? [address, ...spot] : [...spot, address]));
+  const end = control === "allow" ? h("b", {}, "Allow") : control === "select" ? h("b", {}, "Allow ▾") : helpIcon(control);
+  return h("div", { class: "nh" }, h("b", {}, help.title), h("div", { class: "nh-cols" },
+    h("div", { class: "nh-pic", "aria-hidden": "true" }, top, h("div", { class: "nh-row" }, h("span", {}, row), number(), mark(end))),
+    h("ol", {}, ...help.steps.map((step) => h("li", {}, step)))));
+}
+
+// Where the browser's own button is, as far as a page can know: { side, x }. Null when an arrow can't point at it.
+function helpArrow(b, help, asking) {
+  const phone = b.ios || b.os === "Android";
+  if (asking) return phone || b.name === "Safari" ? null : innerWidth > 820 ? { side: "left" } : null;
+  if (help.picture.bar === "share") return b.os === "iPhone" && b.name === "Safari" ? { side: "down", x: "50%" } : { side: "up", x: "calc(100% - 60px)" };
+  if (help.picture.bar === "menu") return { side: "up", x: "calc(100% - 170px)" };
+  if (!help.picture.bar) return null;
+  return { side: "up", x: phone ? "52px" : b.name === "Firefox" ? "17%" : "128px" };
+}
+
+// Darkens the page and points at the spot to click in the browser.
+let closeHelp = () => {};
+function showNotificationHelp(b, asking = false) {
+  closeHelp();
+  const help = notificationHelp(b, asking);
+  const arrow = helpArrow(b, help, asking);
+  const before = document.activeElement;
+  const close = h("button", { onclick: () => closeHelp() }, "Close");
+  const look = arrow && HELP_ICONS[help.picture.bar] ? h("p", { class: "nh-look" }, "Look for", helpIcon(help.picture.bar)) : null;
+  const text = arrow ? h("div", { class: "nh-text" }, h("h2", { id: "nh-title" }, help.title), look, h("ol", {}, ...help.steps.map((step) => h("li", {}, step))), close)
+    : asking ? h("div", { class: "nh-text" }, h("h2", { id: "nh-title" }, help.title), h("p", {}, help.steps[0]), close)
+    : h("div", { class: "nh-card" }, notificationHelpBox(help), close);
+  const over = h("div", { class: `nh-over ${arrow ? `nh-${arrow.side}` : asking ? "nh-low" : "nh-center"}`, role: "dialog", "aria-modal": "true", "aria-label": help.title,
+    onclick: (e) => { if (e.target === over) closeHelp(); } });
+  if (arrow) {
+    const pointer = h("span", { class: "nh-arrow" });
+    pointer.innerHTML = '<svg viewBox="0 0 24 48" aria-hidden="true"><path d="M12 46V3M3 13l9-10 9 10"/></svg>';
+    if (arrow.x) over.style.setProperty("--x", arrow.x);
+    over.append(pointer);
+  }
+  over.append(text);
+  const onKey = (e) => { if (e.key === "Escape") closeHelp(); };
+  document.addEventListener("keydown", onKey);
+  closeHelp = () => { over.remove(); document.removeEventListener("keydown", onKey); closeHelp = () => {}; before?.focus?.(); };
+  document.body.append(over);
+  close.focus();
 }
 
 async function thisSubscription() {
@@ -2183,23 +2282,24 @@ async function thisSubscription() {
 
 async function renderPush() {
   const say = (text, ...buttons) => { $("push-text").textContent = text; $("push-this").replaceChildren(...buttons); };
-  const ios = /iPhone|iPad/.test(navigator.userAgent);
+  const browser = thisBrowser();
+  const show = (label) => h("button", { class: "primary", onclick: () => showNotificationHelp(browser) }, label);
   if (!window.isSecureContext) {
-    say("Open this page over HTTPS to turn this on, for example through a reverse proxy");
+    say("Browsers only allow notifications over HTTPS. Open this page through a reverse proxy with HTTPS to turn them on.");
   } else if (!pushState.available) {
     say("This container can't send push notifications");
-  } else if (!("PushManager" in window) || !("serviceWorker" in navigator)) {
-    say(ios ? "On iPhone and iPad: tap Share › Add to Home Screen, open StreamDrop Miner from there and turn it on here."
-      : "This browser can't get push notifications.");
+  } else if (!("PushManager" in window) || !("serviceWorker" in navigator) || !("Notification" in window)) {
+    if (browser.ios && !browser.installed) say(`On ${browser.os} this works from the Home Screen`, show("Show me how"));
+    else say("This browser can't get push notifications.");
   } else {
     const sub = await thisSubscription();
     const known = sub && pushState.devices.some((d) => d.endpoint === sub.endpoint);
-    if (known) {
+    if (Notification.permission === "denied") {
+      say("Blocked on this device", show("Show me where"), h("button", { onclick: () => location.reload() }, "Check again"));
+    } else if (known) {
       say("On for this device",
-        h("button", { onclick: async () => { const r = await command("push_test", { endpoint: sub.endpoint }); if (r.ok) toast("Test sent", "Check this device."); } }, "Send test"),
+        h("button", { onclick: async () => { const r = await command("push_test", { endpoint: sub.endpoint }); if (r.ok) toast("Test sent", `Nothing to see? Check that ${browser.os || "this device"} itself allows notifications${browser.installed || !browser.name ? "" : ` from ${browser.name}`}.`); } }, "Send test"),
         h("button", { onclick: async () => { await command("push_unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe().catch(() => {}); loadPush(); } }, "Turn off"));
-    } else if (Notification.permission === "denied") {
-      say("Notifications are blocked for this page. Allow them in the browser's or phone's settings, then come back here.");
     } else {
       say("Off for this device", h("button", { class: "primary", onclick: turnOnPush }, "Turn on"));
     }
@@ -2213,18 +2313,27 @@ async function renderPush() {
 
 async function turnOnPush() {
   try {
-    if (await Notification.requestPermission() !== "granted") { renderPush(); return; }
+    const browser = thisBrowser();
+    if (Notification.permission === "default") showNotificationHelp(browser, true);  // points at Allow while the browser asks
+    const answer = await Notification.requestPermission();
+    // Closed without an answer, or asked quietly: the arrow stays. Blocked: show where to undo it.
+    if (answer !== "default") closeHelp();
+    if (answer === "denied") showNotificationHelp(browser);
+    if (answer !== "granted") { renderPush(); return; }
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKey(pushState.public_key) });
     const result = await command("push_subscribe", { subscription: sub.toJSON(), name: deviceName() });
     if (!result.ok) toast("Couldn't turn it on", result.error || "");
   } catch (exc) {
+    closeHelp();
     toast("Couldn't turn it on", String(exc.message || exc));
   }
   loadPush();
 }
 loadPush();
+// allowed or blocked in the browser's own settings: show it right away
+navigator.permissions?.query({ name: "notifications" }).then((status) => { status.onchange = () => { closeHelp(); renderPush(); }; }).catch(() => {});
 
 // ---- add drops automatically --------------------------------------------------------
 

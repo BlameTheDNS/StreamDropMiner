@@ -1,6 +1,6 @@
 #define MyAppName "StreamDrop Miner"
 #ifndef MyAppVersion
-  #define MyAppVersion "3.3.0"
+  #define MyAppVersion "3.3.1"
 #endif
 #define MyAppPublisher "BlameTheDNS"
 #define MyAppExeName "KickDropsMiner.WinUI.exe"
