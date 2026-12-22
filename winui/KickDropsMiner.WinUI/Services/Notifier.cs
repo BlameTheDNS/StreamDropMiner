@@ -8,13 +8,14 @@ public static class Notifier
 {
     private static bool _registered;
 
-    public static event Action? Activated;
+    /// <summary>A notification was clicked; with the id of the chat mention it is about, or "".</summary>
+    public static event Action<string>? Activated;
 
     public static void Register()
     {
         try
         {
-            AppNotificationManager.Default.NotificationInvoked += (_, _) => Activated?.Invoke();
+            AppNotificationManager.Default.NotificationInvoked += (_, args) => Activated?.Invoke(args.Arguments.TryGetValue("mention", out var mention) ? mention : "");
             AppNotificationManager.Default.Register();
             _registered = true;
         }
@@ -43,7 +44,7 @@ public static class Notifier
         _registered = false;
     }
 
-    public static void Show(string title, string message)
+    public static void Show(string title, string message, string mention = "", bool critical = false)
     {
         if (!_registered || !AppServices.State.Notifications)
         {
@@ -52,11 +53,18 @@ public static class Notifier
 
         try
         {
-            var notification = new AppNotificationBuilder()
+            var builder = new AppNotificationBuilder()
                 .AddText(title)
-                .AddText(message)
-                .BuildNotification();
-            AppNotificationManager.Default.Show(notification);
+                .AddText(message);
+            if (mention.Length > 0)
+            {
+                builder.AddArgument("mention", mention);
+            }
+            if (critical && AppNotificationBuilder.IsUrgentScenarioSupported())
+            {
+                builder.SetScenario(AppNotificationScenario.Urgent);
+            }
+            AppNotificationManager.Default.Show(builder.BuildNotification());
         }
         catch
         {

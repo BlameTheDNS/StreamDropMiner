@@ -20,6 +20,7 @@ from core.service.drop_history import DropHistoryMixin
 from core.service.points import PointsMixin
 from core.service.twitch import TwitchMixin
 from core.service.kick_subs import KickSubsMixin
+from core.service.checks import ChecksMixin
 
 TWITCH_SWITCHES = ("twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks",
                    "twitch_chat", "twitch_predictions", "twitch_drops", "twitch_drops_all", "twitch_drops_followed_only")
@@ -31,7 +32,7 @@ TWITCH_DROP_MODES = {"off": (False, False, False), "followed": (True, False, Tru
 
 class WinUIBackend(
     AccountsMixin, QueueMixin, RewardCasesMixin, FarmMixin, ProgressMixin, CampaignsMixin, NotificationsMixin,
-    PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin, TwitchMixin, KickSubsMixin, BackupsMixin,
+    PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin, TwitchMixin, KickSubsMixin, BackupsMixin, ChecksMixin,
 ):
     """Small command service that owns queue workers outside any UI toolkit."""
 
@@ -148,6 +149,8 @@ class WinUIBackend(
             "twitch_remove_account": self.twitch_remove_account,
             "twitch_rename_account": self.twitch_rename_account,
             "twitch_rewards": self.twitch_rewards,
+            "twitch_mention": self.twitch_mention,
+            "twitch_reply": self.twitch_reply,
             "twitch_reward_alert": self.twitch_reward_alert,
             "remove_twitch_link": self.remove_twitch_link,
             "shutdown": self.shutdown,
@@ -192,6 +195,11 @@ class WinUIBackend(
                     "notify_events": notify.routes(self.config),
                     "notify_event_names": notify.EVENTS,
                     "auto_add_games": list(getattr(self.config, "auto_add_games", []) or []),
+                    "twitch_replies": list(getattr(self.config, "twitch_replies", []) or []),
+                    "twitch_words": list(getattr(self.config, "twitch_words", []) or []),
+                    "twitch_danger_words": list(getattr(self.config, "twitch_danger_words", []) or []),
+                    "twitch_games": list(getattr(self.config, "twitch_games", []) or []),
+                    "kick_drops": bool(getattr(self.config, "kick_drops", True)),
                     "auto_add_account": getattr(self.config, "auto_add_account", "") or "",
                     "hide_player": self.config.hide_player,
                     "mini_player": self.config.mini_player,
@@ -230,6 +238,8 @@ class WinUIBackend(
                     "twitch_bet": dict(getattr(self.config, "twitch_bet", {}) or {}),
                     "twitch_added_drops": list(getattr(self.config, "twitch_added_drops", []) or []),
                     "twitch_drop_order": list(getattr(self.config, "twitch_drop_order", []) or []),
+                    "twitch_community_goals": bool(getattr(self.config, "twitch_community_goals", False)),
+                    "twitch_favourites": list(getattr(self.config, "twitch_favourites", []) or []),
                     "twitch_drops_mode": drops_mode({k: getattr(self.config, k, False) for k in TWITCH_SWITCHES}),
                 },
             }
@@ -275,6 +285,15 @@ class WinUIBackend(
                 if isinstance(payload.get(key), list):
                     from core.config import _ids
                     setattr(self.config, key, _ids(payload[key]))
+            if "twitch_community_goals" in payload:
+                self.config.twitch_community_goals = bool(payload["twitch_community_goals"])
+            if isinstance(payload.get("twitch_favourites"), list):
+                from core.config import _logins
+                self.config.twitch_favourites = _logins(payload["twitch_favourites"])
+            for key in ("twitch_replies", "twitch_words", "twitch_danger_words"):
+                if isinstance(payload.get(key), list):
+                    from core.config import _texts
+                    setattr(self.config, key, _texts(payload[key]))
             if isinstance(payload.get("twitch_bet"), dict):
                 from core.config import _bet
                 self.config.twitch_bet = _bet({**self.config.twitch_bet, **payload["twitch_bet"]})
@@ -291,13 +310,17 @@ class WinUIBackend(
                             if channel in row:
                                 table[event][channel] = bool(row[channel])
                 self.config.notify_events = table
-            if isinstance(payload.get("auto_add_games"), list):
-                games = []
-                for game in payload["auto_add_games"]:
-                    name = str(game or "").strip()
-                    if name and name.lower() not in {g.lower() for g in games}:
-                        games.append(name)
-                self.config.auto_add_games = games[:30]
+            for key in ("auto_add_games", "twitch_games"):
+                if isinstance(payload.get(key), list):
+                    games = []
+                    for game in payload[key]:
+                        name = str(game or "").strip()
+                        if name and name.lower() not in {g.lower() for g in games}:
+                            games.append(name)
+                    setattr(self.config, key, games[:30])
+            if "kick_drops" in payload and bool(payload["kick_drops"]) != self._drops_wanted():
+                self.config.kick_drops = bool(payload["kick_drops"])
+                self._kick_drops_changed()
             if payload.get("auto_backup") in ("off", *AUTO_BACKUP_SECONDS):
                 self.config.auto_backup = payload["auto_backup"]
             if "auto_add_account" in payload:
@@ -309,7 +332,7 @@ class WinUIBackend(
             if "twitch_points" in payload or "twitch_drops" in payload:
                 threading.Thread(target=self._twitch_sync_miners, daemon=True).start()
             if {"twitch_drops", "twitch_drops_all", "twitch_drops_followed_only", "twitch_drops_mode", "twitch_added_drops",
-                "twitch_drop_order", "auto_add_games"} & set(payload):
+                "twitch_drop_order", "twitch_favourites", "twitch_games"} & set(payload):
                 for miner in list(getattr(self, "_twitch_miners", {}).values()):
                     miner.drops_changed()
             if "show_in_viewer" in payload:
@@ -359,7 +382,7 @@ class WinUIBackend(
         except Exception:
             pass
 
-    def _log(self, message, drop=None, creator=None, platform=None):
+    def _log(self, message, drop=None, creator=None, platform=None, mention=""):
         if platform is None:  # Twitch lines say so; a line about a drop or creator is Kick; the rest is general
             platform = "kick" if (drop or creator) else ""
         record = {
@@ -369,6 +392,8 @@ class WinUIBackend(
             "creator": creator or "",
             "platform": platform,
         }
+        if mention:
+            record["mention"] = mention  # the page puts Reply next to it
         self.emit({"type": "log", "log": record})
 
     def _log_item(self, item, message, creator_url=None):

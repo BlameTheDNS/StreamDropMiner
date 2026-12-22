@@ -31,9 +31,6 @@
             <Setter Property="BorderThickness" Value="2" />
             <Setter Property="Padding" Value="13,9" />
         </Style>
-        <Style x:Key="StepOff" TargetType="Button" BasedOn="{StaticResource Step}">
-            <Setter Property="Background" Value="Transparent" />
-        </Style>
     </Page.Resources>
 
     <Grid Padding="28,24,28,0" RowSpacing="10">
@@ -46,8 +43,8 @@
         <TextBlock FontSize="30" FontWeight="SemiBold" Text="Settings" />
 
         <SelectorBar x:Name="TabsBar" Grid.Row="1" SelectionChanged="Tabs_SelectionChanged">
-            <SelectorBarItem Text="Drops" Tag="drops" IsSelected="True" />
-            <SelectorBarItem Text="Points" Tag="points" />
+            <SelectorBarItem Text="Kick" Tag="kick" IsSelected="True" />
+            <SelectorBarItem Text="Twitch" Tag="twitch" />
             <SelectorBarItem Text="Notifications" Tag="notifications" />
             <SelectorBarItem Text="App" Tag="app" />
         </SelectorBar>
@@ -59,44 +56,28 @@
                     <ColumnDefinition Width="100*" MaxWidth="820" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                    <StackPanel x:Name="DropsPanel" Visibility="Visible">
-                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,20,0,4">
-                            <Border Padding="6,1" CornerRadius="3" Background="#53FC18" VerticalAlignment="Center">
-                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="Black" Text="Kick" />
-                            </Border>
-                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="What gets watched" />
-                        </StackPanel>
-                        <Grid x:Name="KickFlow" Margin="0,4,0,0" />
-                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,20,0,4">
-                            <Border Padding="6,1" CornerRadius="3" Background="#9146FF" VerticalAlignment="Center">
-                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
-                            </Border>
-                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="Which channel is used" />
-                        </StackPanel>
-                        <Grid x:Name="TwitchFlow" Margin="0,4,0,0" />
-                    <StackPanel x:Name="GamesPanel" Visibility="Collapsed">
-                        <TextBlock Style="{StaticResource GroupTitle}" Text="Your games" />
-                        <c:SettingRow Title="Games to farm by themselves" Hint="For Kick and Twitch"
-                                      More="Kick: new and upcoming drops of these games join your queue as soon as Kick lists them (checked every 15 minutes). A drop you remove isn't added again. Twitch: campaigns of these games are farmed without adding them.">
+                    <StackPanel x:Name="KickPanel">
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="What matters most?" />
+                        <Grid x:Name="KickGoalFlow" Margin="0,4,0,0" ColumnSpacing="10" />
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Drops" />
+                        <c:SettingRow Title="Games to farm by themselves"
+                                      More="New and upcoming drops of these games join your queue as soon as Kick lists them (checked every 15 minutes). A drop you remove isn't added again.">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <AutoSuggestBox x:Name="AutoGameBox" Width="232" PlaceholderText="Rust" TextChanged="AutoGame_TextChanged" QuerySubmitted="AutoGame_QuerySubmitted" />
-                                <Button Click="AutoGameAdd_Click" Content="Add" />
+                                <AutoSuggestBox x:Name="AutoGameBox" Tag="auto_add_games" Width="232" PlaceholderText="Rust" TextChanged="AutoGame_TextChanged" QuerySubmitted="AutoGame_QuerySubmitted" />
+                                <Button Tag="auto_add_games" Click="AutoGameAdd_Click" Content="Add" />
                             </StackPanel>
                         </c:SettingRow>
                         <c:WrapPanel x:Name="AutoGamesPanel" Margin="0,8" />
-                        <c:SettingRow Title="Kick account for new drops">
+                        <c:SettingRow Title="Account for new drops">
                             <ComboBox x:Name="AutoAccountBox" Width="300" SelectionChanged="AutoAccount_SelectionChanged" />
                         </c:SettingRow>
-                    </StackPanel>
-                    <StackPanel x:Name="QueuePanel" Visibility="Collapsed">
-                        <TextBlock Style="{StaticResource GroupTitle}" Text="Your queue" />
                         <c:SettingRow Title="Start the queue when the app starts">
                             <ToggleSwitch x:Name="AutoStartSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
                         </c:SettingRow>
                         <c:SettingRow Title="Watch with every account at once">
                             <ToggleSwitch x:Name="ParallelAccountsSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
                         </c:SettingRow>
-                        <c:SettingRow Title="Change the order">
+                        <c:SettingRow Title="Order of the drops">
                             <Button Click="MainMenu_Click" Content="Main menu" />
                         </c:SettingRow>
                         <c:SettingRow Title="Progress and finished drops">
@@ -106,34 +87,14 @@
                             </StackPanel>
                         </c:SettingRow>
                         <TextBlock x:Name="ManualCheckStatus" Margin="0,8,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
-                    </StackPanel>
-                    <StackPanel x:Name="CasesPanel" Visibility="Collapsed">
                         <TextBlock Style="{StaticResource GroupTitle}" Text="Reward cases" />
                         <c:SettingRow Title="Claim reward cases">
                             <ToggleSwitch x:Name="AutoClaimRewardsSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
                         </c:SettingRow>
-                        <c:SettingRow Title="Watch for them when no drop needs watching" Hint="Needs claiming on">
-                            <ToggleSwitch x:Name="FarmRewardCasesSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
-                        </c:SettingRow>
-                        <c:SettingRow Title="Kick channel to watch" Hint="Empty: the top live stream">
+                        <c:SettingRow Title="Channel to watch for them" Hint="Empty: the top live stream">
                             <TextBox x:Name="FarmChannelBox" Width="300" PlaceholderText="Top live stream" LostFocus="FarmChannel_LostFocus" KeyDown="FarmChannel_KeyDown" />
                         </c:SettingRow>
-                    </StackPanel>
-                    <StackPanel x:Name="TwitchDropsPanel" Visibility="Collapsed">
-                        <TextBlock Style="{StaticResource GroupTitle}" Text="Twitch drops" />
-                        <c:SettingRow x:Name="TwitchDropsModeRow" Title="Which channels count">
-                            <ComboBox x:Name="TwitchDropsModeBox" Width="300" SelectionChanged="TwitchDropsMode_SelectionChanged">
-                                <ComboBoxItem Content="Off" Tag="off" />
-                                <ComboBoxItem Content="Only channels you follow" Tag="followed" />
-                                <ComboBoxItem Content="Followed, then top (your games)" Tag="auto" />
-                                <ComboBoxItem Content="Followed, then top (all drops)" Tag="all" />
-                            </ComboBox>
-                        </c:SettingRow>
-                        <c:SettingRow Title="Change the order">
-                            <Button Click="MainMenu_Click" Content="Main menu" />
-                        </c:SettingRow>
-                    </StackPanel>
-                        <TextBlock Style="{StaticResource GroupTitle}" Text="Kick player" />
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Player" />
                         <c:SettingRow Title="Light mode" Hint="Watches without Chrome and without video"
                                       More="Switches a drop to the Chrome player when Kick stops counting it. Kick counts one stream per account, so don't watch Kick on the same account elsewhere (or in a second miner) meanwhile.">
                             <ToggleSwitch x:Name="LightModeSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Toggled" />
@@ -157,13 +118,51 @@
                             </ComboBox>
                         </c:SettingRow>
                     </StackPanel>
-                    <StackPanel x:Name="PointsPanel" Visibility="Collapsed">
-                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,20,0,4">
-                            <Border Padding="6,1" CornerRadius="3" Background="#9146FF" VerticalAlignment="Center">
-                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
+                    <StackPanel x:Name="TwitchPanel" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="What matters most?" />
+                        <Grid x:Name="GoalFlow" Margin="0,4,0,0" ColumnSpacing="10" />
+                        <TextBlock Margin="0,14,0,6" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Twitch counts two channels at a time. This is what your two do:" />
+                        <Grid ColumnSpacing="10" Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Padding="14,10" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                <StackPanel>
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Slot 1" />
+                                    <TextBlock x:Name="Slot1Text" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="Slot1Note" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                                </StackPanel>
                             </Border>
-                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="Channel points" />
-                        </StackPanel>
+                            <Border Grid.Column="1" Padding="14,10" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                <StackPanel>
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Slot 2" />
+                                    <TextBlock x:Name="Slot2Text" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="Slot2Note" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                        <c:SettingRow Title="Favourite channels" Hint="Watched for points before the others"
+                                      More="An open watch streak always goes first, because it pays the most for a few minutes of watching. After that your favourites, in the order you add them, then channels where a sub gives you extra points, then the ones where you have the most.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <AutoSuggestBox x:Name="FavouriteBox" Width="232" PlaceholderText="Channel name" TextChanged="Favourite_TextChanged" QuerySubmitted="Favourite_QuerySubmitted" />
+                                <Button Click="FavouriteAdd_Click" Content="Add" />
+                            </StackPanel>
+                        </c:SettingRow>
+                        <c:WrapPanel x:Name="FavouritesPanel" Margin="0,8" />
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Drops" />
+                        <c:SettingRow Title="Games to farm by themselves"
+                                      More="With Both, campaigns of these games are farmed without adding them, also on the top stream. With Points they only run when that costs no points.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <AutoSuggestBox x:Name="TwitchGameBox" Tag="twitch_games" Width="232" PlaceholderText="Rust" TextChanged="AutoGame_TextChanged" QuerySubmitted="AutoGame_QuerySubmitted" />
+                                <Button Tag="twitch_games" Click="AutoGameAdd_Click" Content="Add" />
+                            </StackPanel>
+                        </c:SettingRow>
+                        <c:WrapPanel x:Name="TwitchGamesPanel" Margin="0,8" />
+                        <c:SettingRow Title="Order of the drops">
+                            <Button Click="MainMenu_Click" Content="Main menu" />
+                        </c:SettingRow>
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Channel points" />
                         <c:SettingRow Title="Collect channel points" Hint="On every channel you follow"
                                       More="Every Twitch account collects points on all channels it follows. Twitch counts watch time on two channels per account at a time; everything else works on all of them.">
                             <ToggleSwitch x:Name="TwitchPointsSwitch" Tag="twitch_points" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />
@@ -177,8 +176,37 @@
                         <c:SettingRow Title="Keep watch streaks" Hint="Watches new streams first">
                             <ToggleSwitch x:Name="TwitchStreaksSwitch" Tag="twitch_watch_streaks" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />
                         </c:SettingRow>
-                        <c:SettingRow Title="Sit in chat of live channels" Hint="Never types">
+                        <c:SettingRow Title="Sit in chat of live channels" Hint="Only types when you reply">
                             <ToggleSwitch x:Name="TwitchChatSwitch" Tag="twitch_chat" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />
+                        </c:SettingRow>
+                        <c:SettingRow Title="Ready-made replies"
+                                      More="When someone mentions you in a chat, click the notification to answer. A ready-made reply is filled in for you; nothing is sent until you press Send.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBox x:Name="ReplyBox" Tag="twitch_replies" Width="232" MaxLength="200" PlaceholderText="Be right there!" KeyDown="Text_KeyDown" />
+                                <Button Tag="twitch_replies" Click="TextAdd_Click" Content="Add" />
+                            </StackPanel>
+                        </c:SettingRow>
+                        <c:WrapPanel x:Name="RepliesPanel" Margin="0,8" />
+                        <c:SettingRow Title="Words to tell me about"
+                                      More="You get a notification when someone types one of these words in the chat of a live channel you follow, at most once every 5 minutes per channel.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBox x:Name="WordBox" Tag="twitch_words" Width="232" MaxLength="60" PlaceholderText="giveaway" KeyDown="Text_KeyDown" />
+                                <Button Tag="twitch_words" Click="TextAdd_Click" Content="Add" />
+                            </StackPanel>
+                        </c:SettingRow>
+                        <c:WrapPanel x:Name="WordsPanel" Margin="0,8" />
+                        <c:SettingRow x:Name="DangerRow" Title="Danger words" Hint="Emergency alert"
+                                      More="An emergency alert when one of these words is said to you, or by the streamer or a moderator to everyone. Chat bots don't count. You also get one for a timeout or ban. Pushover repeats it every minute until you confirm, for up to 30 minutes, also on silent. Switch it per app under Notifications.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBox x:Name="DangerBox" Tag="twitch_danger_words" Width="170" MaxLength="60" PlaceholderText="lurkers" KeyDown="Text_KeyDown" />
+                                <Button Tag="twitch_danger_words" Click="TextAdd_Click" Content="Add" />
+                                <Button Click="DangerTest_Click" Content="Test" />
+                            </StackPanel>
+                        </c:SettingRow>
+                        <c:WrapPanel x:Name="DangerPanel" Margin="0,8" />
+                        <c:SettingRow Title="Give to community goals" Hint="Spends your points"
+                                      More="Some channels ask viewers to give points for a shared goal. This gives what the goal still needs, up to the channel's maximum per viewer, and that can be a lot of points.">
+                            <ToggleSwitch x:Name="TwitchGoalsSwitch" Tag="twitch_community_goals" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />
                         </c:SettingRow>
                         <c:SettingRow Title="Predictions">
                             <Button Click="Predictions_Click" Content="Open" />

@@ -116,7 +116,7 @@ class KickSubsMixin:
         _write_state(state)
         for sub in added:
             if sub["kind"] == "gift" and not first:
-                self._log(f"🎁 [{name}] Gift sub from {sub['gifter'] or 'someone'} for {sub['channel']} on Kick",
+                self._log(f"[{name}] Gift sub from {sub['gifter'] or 'someone'} for {sub['channel']} on Kick",
                           "Subscriptions", sub["channel"], platform="kick")
         return subs
 

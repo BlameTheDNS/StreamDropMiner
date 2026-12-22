@@ -37,16 +37,15 @@
     <div class="banner hidden" id="update-banner" role="status"></div>
     <!-- Main menu -->
     <section class="page" id="page-main">
-      <header class="page-head">
-        <div><h1>Main menu</h1><p class="muted">Drop queue, progress and active creator control.</p></div>
-        <div class="row"><button id="add-link-open">Add link</button><button id="sync">Sync progress</button></div>
+      <header class="page-head main-head">
+        <h1>Main menu</h1>
+        <div class="row">
+          <button class="icon-button" id="sync" title="Refresh Kick and Twitch" aria-label="Refresh Kick and Twitch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6M20 4v7h-7"/></svg></button>
+          <button id="add-link-open">Add link</button>
+          <button id="toggle-drops">Stop drops</button>
+        </div>
       </header>
-      <div class="toolbar">
-        <button class="primary" id="start">Start queue</button>
-        <button id="stop">Stop queue</button>
-        <button id="skip">Skip creator</button>
-        <span class="status muted" id="status">Ready</span>
-      </div>
+      <p class="muted small hidden" id="stopped-note"></p>
       <form class="card form-inline hidden" id="add-link">
         <input name="url" id="add-link-url" placeholder="kick.com/channel or twitch.tv/channel" required>
         <input name="minutes" type="number" min="0" value="60" title="Minutes to watch (0 = until stopped)">
@@ -55,23 +54,20 @@
         <button class="primary" type="submit">Add</button>
         <button type="button" id="add-link-close">Cancel</button>
       </form>
-      <div id="waiting" class="card waiting hidden"><span class="spinner"></span><span id="waiting-text"></span></div>
-      <h3 id="watching-title" class="hidden">Now watching</h3>
-      <div class="grid" id="watching"></div>
-      <div id="earning" class="hidden">
-        <h3>Earning points now</h3>
-        <div class="earn-strip" id="earning-cards"></div>
+      <div class="today" id="today">
+        <div class="card stat" id="today-points-card"><span class="muted">Points today</span><b id="today-points">+0</b></div>
+        <div class="card stat"><span class="muted">Drops today</span><b id="today-drops">0</b></div>
+        <div class="card stat"><span class="muted">Cases today</span><b id="today-cases">0</b></div>
       </div>
+      <div class="now" id="now"></div>
       <div class="queues" id="queues">
         <div class="card queue-col">
-          <div class="queue-head"><span class="kick-chip">Kick</span><span>Queue</span>
-            <span class="muted small" title="The queue watches drops in this order; a drop higher up takes over when it can run">top to bottom</span></div>
+          <div class="queue-head"><span class="kick-chip">Kick</span><span>Queue</span></div>
           <div id="queue"></div>
           <p class="empty muted" id="queue-empty">The queue is empty. Add drops from Browse drops, or add a link.</p>
         </div>
         <div class="card queue-col" id="twitch-col">
-          <div class="queue-head"><span class="twitch-chip">Twitch</span><span>Queue</span>
-            <span class="muted small" title="Twitch drops run next to Kick; the top one with a live channel is watched">top to bottom</span></div>
+          <div class="queue-head"><span class="twitch-chip">Twitch</span><span>Queue</span></div>
           <div id="twitch-queue"></div>
           <p class="empty muted hidden" id="twitch-queue-empty">No Twitch drops to farm right now. Add one on Browse drops.</p>
         </div>
@@ -102,6 +98,7 @@
         <div><h1>Twitch Points</h1></div>
         <button id="points-refresh">Refresh</button>
       </header>
+      <p class="notice warn hidden" id="points-blocked" role="alert"></p>
       <div class="tabs" role="tablist" id="points-tabs">
         <button role="tab" data-ptab="channels">Channels</button>
         <button role="tab" data-ptab="history">History</button>
@@ -150,9 +147,13 @@
             <label>Strategy<select id="bet-strategy"></select></label>
             <label>Bet this % of your points<input type="number" id="bet-percentage" min="1" max="100"></label>
             <label>Never more than (points)<input type="number" id="bet-max" min="10"></label>
-            <label>Smart: switch side when the gap is over %<input type="number" id="bet-gap" min="0" max="100"></label>
+            <label>Smart: it's close when the gap is under %<input type="number" id="bet-gap" min="0" max="100"></label>
             <label>Bet this many seconds before it closes<input type="number" id="bet-delay" min="1" max="300"></label>
             <label class="switch-row"><input type="checkbox" id="bet-stealth"> Stealth (never the top bet)</label>
+            <label>Only when you have at least (points)<input type="number" id="bet-min" min="0"></label>
+            <label>Only bet when<select id="bet-filter"></select></label>
+            <label id="bet-filter-box">is
+              <span class="bet-filter"><select id="bet-where"><option value="GTE">at least</option><option value="LTE">at most</option></select><input type="number" id="bet-value" min="0" step="any"></span></label>
           </div>
           <p class="muted" id="bet-help"></p>
         </div>
@@ -263,7 +264,7 @@
     <!-- Accounts -->
     <section class="page hidden" id="page-accounts">
       <header class="page-head">
-        <div><h1>Accounts</h1><p class="muted">Kick and Twitch accounts. Kick logins are checked every few hours.</p></div>
+        <div><h1>Accounts</h1><p class="muted">Kick and Twitch accounts. Check logins tests if everything works.</p></div>
         <div class="row"><button id="accounts-check">Check logins</button><button class="primary" id="twitch-login-start">Add Twitch account</button><button class="primary" id="login-start">Add Kick account</button></div>
       </header>
       <div class="card login hidden" id="login">
@@ -375,74 +376,45 @@
     <section class="page hidden" id="page-settings">
       <header class="page-head"><h1>Settings</h1></header>
       <div class="tabs" role="tablist" id="settings-tabs">
-        <button role="tab" data-tab="drops">Drops</button>
-        <button role="tab" data-tab="points">Points</button>
+        <button role="tab" data-tab="kick">Kick</button>
+        <button role="tab" data-tab="twitch">Twitch</button>
         <button role="tab" data-tab="notifications">Notifications</button>
         <button role="tab" data-tab="app">App</button>
       </div>
 
-      <div class="set" data-panel="drops">
-        <div class="flow-head"><h3><span class="kick-chip">Kick</span>What gets watched</h3></div>
-        <div class="flow">
-          <button class="step" data-step="games"><b>Your games</b><span id="step-games"></span></button>
-          <button class="step" data-step="queue"><b>Your queue</b><span id="step-queue"></span></button>
-          <button class="step" data-step="cases"><b>Reward cases</b><span id="step-cases"></span></button>
-        </div>
-        <div class="flow-head"><h3><span class="twitch-chip">Twitch</span>Which channel is used</h3></div>
-        <div class="flow">
-          <button class="step" data-step="twitch"><b>One you follow</b><span id="step-followed"></span></button>
-          <button class="step" data-step="twitch"><b>Top stream</b><span id="step-top"></span></button>
-          <button class="step" data-go="settings/points"><b>Channel points</b><span id="step-points"></span></button>
+      <div class="set" data-panel="kick">
+        <h3>What matters most?</h3>
+        <div class="goals three">
+          <button class="step" data-kickgoal="both"><b>Drops and cases</b><span>Cases when no drop needs watching</span></button>
+          <button class="step" data-kickgoal="drops"><b>Only drops</b><span>Rests when they're done</span></button>
+          <button class="step" data-kickgoal="cases"><b>Only cases</b><span>Your queue waits</span></button>
         </div>
 
-        <div class="step-panel" data-steppanel="games">
-          <h3>Your games</h3>
-          <div class="set-row" data-more="Kick: new and upcoming drops of these games join your queue as soon as Kick lists them (checked every 15 minutes). A drop you remove isn't added again. Twitch: campaigns of these games are farmed without adding them.">
-            <div class="set-label"><label for="auto-game-input">Games to farm by themselves</label><small>For Kick and Twitch</small></div>
-            <div class="set-add">
-              <input id="auto-game-input" list="auto-game-list" placeholder="Rust">
-              <datalist id="auto-game-list"></datalist>
-              <button id="auto-game-add">Add</button>
-            </div>
-          </div>
-          <div class="chips" id="auto-games"></div>
-          <div class="set-row">
-            <div class="set-label"><label for="auto-account">Kick account for new drops</label></div>
-            <select id="auto-account"></select>
-          </div>
+        <h3>Drops</h3>
+        <div class="set-row" data-more="New and upcoming drops of these games join your queue as soon as Kick lists them (checked every 15 minutes). A drop you remove isn't added again.">
+          <div class="set-label"><label for="auto-game-input">Games to farm by themselves</label></div>
+          <div class="set-add"><input id="auto-game-input" list="auto-game-list" placeholder="Rust"><button id="auto-game-add">Add</button></div>
         </div>
-        <div class="step-panel" data-steppanel="queue">
-          <h3>Your queue</h3>
-          <label class="set-row switch"><span class="set-label">Start the queue when the app starts</span><input type="checkbox" data-setting="auto_start"></label>
-          <label class="set-row switch"><span class="set-label">Watch with every account at once</span><input type="checkbox" data-setting="parallel_accounts"></label>
-          <div class="set-row"><div class="set-label">Change the order</div><button data-go="main">Main menu</button></div>
-          <div class="set-row"><div class="set-label">Finished drops</div><button id="delete-finished">Delete</button></div>
+        <div class="chips" id="auto-games"></div>
+        <datalist id="auto-game-list"></datalist>
+        <div class="set-row">
+          <div class="set-label"><label for="auto-account">Account for new drops</label></div>
+          <select id="auto-account"></select>
         </div>
-        <div class="step-panel" data-steppanel="cases">
-          <h3>Reward cases</h3>
-          <label class="set-row switch"><span class="set-label">Claim reward cases</span><input type="checkbox" data-setting="auto_claim_rewards"></label>
-          <label class="set-row switch"><span class="set-label">Watch for them when no drop needs watching<small>Needs claiming on</small></span><input type="checkbox" data-setting="farm_reward_cases"></label>
-          <div class="set-row">
-            <div class="set-label"><label for="farm-channel">Kick channel to watch</label><small>Empty: the top live stream</small></div>
-            <input id="farm-channel" placeholder="Top live stream">
-          </div>
-        </div>
-        <div class="step-panel" data-steppanel="twitch">
-          <h3>Twitch drops</h3>
-          <div class="set-row">
-            <div class="set-label"><label for="twitch-drops-mode">Which channels count</label><small id="twitch-drops-mode-note"></small></div>
-            <select id="twitch-drops-mode">
-              <option value="off">Off</option>
-              <option value="followed">Only channels you follow</option>
-              <option value="auto">Followed, then top (your games)</option>
-              <option value="all">Followed, then top (all drops)</option>
-            </select>
-          </div>
-          <div class="set-row"><div class="set-label">Change the order</div><button data-go="main">Main menu</button></div>
+        <label class="set-row switch"><span class="set-label">Start the queue when the app starts</span><input type="checkbox" data-setting="auto_start"></label>
+        <label class="set-row switch"><span class="set-label">Watch with every account at once</span><input type="checkbox" data-setting="parallel_accounts"></label>
+        <div class="set-row"><div class="set-label">Order of the drops</div><button data-go="main">Main menu</button></div>
+        <div class="set-row"><div class="set-label">Finished drops</div><button id="delete-finished">Delete</button></div>
+
+        <h3>Reward cases</h3>
+        <label class="set-row switch"><span class="set-label">Claim reward cases</span><input type="checkbox" data-setting="auto_claim_rewards"></label>
+        <div class="set-row">
+          <div class="set-label"><label for="farm-channel">Channel to watch for them</label><small>Empty: the top live stream</small></div>
+          <input id="farm-channel" placeholder="Top live stream">
         </div>
 
         <div id="kick-player">
-        <h3>Kick player</h3>
+        <h3>Player</h3>
         <label class="set-row switch" data-more="Switches a drop to the Chrome player when Kick stops counting it. Kick counts one stream per account, so don't watch Kick on the same account elsewhere (or in a second miner) meanwhile.">
           <span class="set-label">Light mode<small>Watches without Chrome and without video</small></span><input type="checkbox" data-setting="light_mode"></label>
         <label class="set-row switch"><span class="set-label">Mute</span><input type="checkbox" data-setting="mute"></label>
@@ -462,14 +434,60 @@
         </div>
       </div>
 
-      <div class="set" data-panel="points">
-        <h3><span class="twitch-chip">Twitch</span>Channel points</h3>
+      <div class="set" data-panel="twitch">
+        <h3>What matters most?</h3>
+          <div class="goals">
+            <button class="step" data-goal="followed"><b>Points</b><span>Your channels first</span></button>
+            <button class="step" data-goal="auto"><b>Both</b><span>A bit of each</span></button>
+            <button class="step" data-goal="all"><b>Drops</b><span>As many as possible</span></button>
+            <button class="step" data-goal="off"><b>No drops</b><span>Points only</span></button>
+          </div>
+          <p class="muted small slots-head">Twitch counts two channels at a time. This is what your two do:</p>
+          <div class="slots">
+            <div class="slot"><span class="muted small">Slot 1</span><b id="slot1"></b><span class="muted small" id="slot1-note"></span></div>
+            <div class="slot"><span class="muted small">Slot 2</span><b id="slot2"></b><span class="muted small" id="slot2-note"></span></div>
+          </div>
+          <div class="set-row" data-more="An open watch streak always goes first, because it pays the most for a few minutes of watching. After that your favourites, in the order you add them, then channels where a sub gives you extra points, then the ones where you have the most.">
+            <div class="set-label"><label for="favourite-input">Favourite channels</label><small>Watched for points before the others</small></div>
+            <div class="set-add">
+              <input id="favourite-input" list="favourite-list" placeholder="Channel name">
+              <datalist id="favourite-list"></datalist>
+              <button id="favourite-add">Add</button>
+            </div>
+          </div>
+          <div class="chips" id="favourites"></div>
+
+        <h3>Drops</h3>
+        <div class="set-row" data-more="With Both, campaigns of these games are farmed without adding them, also on the top stream. With Points they only run when that costs no points.">
+          <div class="set-label"><label for="twitch-game-input">Games to farm by themselves</label></div>
+          <div class="set-add"><input id="twitch-game-input" list="auto-game-list" placeholder="Rust"><button id="twitch-game-add">Add</button></div>
+        </div>
+        <div class="chips" id="twitch-games"></div>
+        <div class="set-row"><div class="set-label">Order of the drops</div><button data-go="main">Main menu</button></div>
+
+        <h3>Channel points</h3>
         <label class="set-row switch" data-more="Every Twitch account collects points on all channels it follows. Twitch counts watch time on two channels per account at a time; everything else works on all of them.">
           <span class="set-label">Collect channel points<small>On every channel you follow</small></span><input type="checkbox" data-setting="twitch_points"></label>
         <label class="set-row switch"><span class="set-label">Claim bonus chests and moments</span><input type="checkbox" data-setting="twitch_bonus_chests"></label>
         <label class="set-row switch"><span class="set-label">Follow raids</span><input type="checkbox" data-setting="twitch_follow_raids"></label>
         <label class="set-row switch"><span class="set-label">Keep watch streaks<small>Watches new streams first</small></span><input type="checkbox" data-setting="twitch_watch_streaks"></label>
-        <label class="set-row switch"><span class="set-label">Sit in chat of live channels<small>Never types</small></span><input type="checkbox" data-setting="twitch_chat"></label>
+        <label class="set-row switch"><span class="set-label">Sit in chat of live channels<small>Only types when you reply</small></span><input type="checkbox" data-setting="twitch_chat"></label>
+        <div class="set-row" data-more="When someone mentions you in a chat, tap the notification to answer. A ready-made reply is filled in for you; nothing is sent until you press Send.">
+          <div class="set-label"><label for="reply-input">Ready-made replies</label></div>
+          <div class="set-add"><input id="reply-input" maxlength="200" placeholder="Be right there!"><button id="reply-add">Add</button></div>
+        </div>
+        <div class="chips" id="replies"></div>
+        <div class="set-row" data-more="You get a notification when someone types one of these words in the chat of a live channel you follow, at most once every 5 minutes per channel.">
+          <div class="set-label"><label for="word-input">Words to tell me about</label></div>
+          <div class="set-add"><input id="word-input" maxlength="60" placeholder="giveaway"><button id="word-add">Add</button></div>
+        </div>
+        <div class="chips" id="words"></div>
+        <div class="set-row" data-more="An emergency alert when one of these words is said to you, or by the streamer or a moderator to everyone. Chat bots don't count. You also get one for a timeout or ban. Pushover repeats it every minute until you confirm, for up to 30 minutes, also on silent. Switch it per app under Notifications.">
+          <div class="set-label"><label for="danger-input">Danger words<small>Emergency alert</small></label></div>
+          <div class="set-add"><input id="danger-input" maxlength="60" placeholder="lurkers"><button id="danger-add">Add</button><button id="danger-test">Test</button></div>
+        </div>
+        <div class="chips" id="danger-words"></div>
+        <label class="set-row switch" data-more="Some channels ask viewers to give points for a shared goal. This gives what the goal still needs, up to the channel's maximum per viewer, and that can be a lot of points."><span class="set-label">Give to community goals<small>Spends your points</small></span><input type="checkbox" data-setting="twitch_community_goals"></label>
         <div class="set-row"><div class="set-label">Predictions</div><button data-go="points/predictions">Open</button></div>
       </div>
 
@@ -556,8 +574,25 @@
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
       <h2 id="whats-new-title">What's new</h2>
       <div class="whats-new-body" id="whats-new-body"></div>
-      <div class="row-buttons"><button class="primary" id="whats-new-close">Got it</button></div>
+      <div class="row-buttons"><button class="primary" id="whats-new-close">Got it</button><a class="button" href="https://github.com/BlameTheDNS/StreamDropMiner/releases" target="_blank" rel="noopener">Older releases</a></div>
     </div>
+  </div>
+  <div class="modal-back hidden" id="login-check">
+    <div class="modal login-check" role="dialog" aria-modal="true" aria-labelledby="login-check-title">
+      <h2 id="login-check-title" aria-live="polite">Checking your accounts…</h2>
+      <div class="check-list" id="login-check-list"></div>
+      <div class="row-buttons"><button id="login-check-again">Check again</button><button class="primary" id="login-check-close">Close</button></div>
+    </div>
+  </div>
+  <div class="modal-back hidden" id="reply">
+    <form class="modal reply" id="reply-form" role="dialog" aria-modal="true" aria-labelledby="reply-title">
+      <h2 id="reply-title"></h2>
+      <blockquote id="reply-message"></blockquote>
+      <div class="chips" id="reply-ready"></div>
+      <div class="form-inline" id="reply-send-row"><input id="reply-text" maxlength="400" placeholder="Type your own reply" aria-label="Your reply" autocomplete="off"><button class="primary" id="reply-send">Send</button></div>
+      <div class="reply-note" id="reply-note" aria-live="polite"></div>
+      <div class="row-buttons"><button type="button" id="reply-sign-in">Sign in to Twitch</button><a class="button" id="reply-chat" target="_blank" rel="noopener">Open chat</a><button type="button" id="reply-close">Close</button></div>
+    </form>
   </div>
   <div class="toasts" id="toasts"></div>
   <script src="app.js"></script>

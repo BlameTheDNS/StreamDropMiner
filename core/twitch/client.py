@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import base64
 import gzip
+import ipaddress
 import json
 import re
 import secrets
+import socket
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -20,7 +23,8 @@ CLIENT_ID_TV = "ue6666qo983tsx6so1t0vnawi233wa"  # device-code sign-in and API c
 CLIENT_ID_WEB = "kimne78kx3ncx6brgo4mv6wki5h1ko"  # the Hermes websocket
 CLIENT_VERSION = "ef928475-9403-42f2-8a34-55784bd08e16"
 GQL_URL = "https://gql.twitch.tv/gql"
-SCOPES = "channel_read chat:read user_blocks_edit user_blocks_read user_follows_edit user_read"
+CHAT_SCOPE = "chat:edit"  # replying to a mention; sign-ins from before 3.2.0 don't have it
+SCOPES = f"channel_read {CHAT_SCOPE} chat:read user_blocks_edit user_blocks_read user_follows_edit user_read"
 UA_TV = ("Mozilla/5.0 (Linux; Android 7.1; Smart Box C1) AppleWebKit/537.36 (KHTML, like Gecko) "
          "Chrome/108.0.0.0 Safari/537.36")
 UA_WEB = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -40,6 +44,8 @@ OPS = {
     "MakePrediction": "b44682ecc88358817009f20e69d75081b1e58825bb40aa53d5dbadcc17c881d8",
     "ViewerDropsDashboard": "d9cae7761dafab85908c85e6683cb4201b449e66ac3bb5e894f15ff12aeafaa7",
     "DropCampaignDetails": "039277bf98f3130929262cc7c6efd9c141ca3749cb6dca442fc8ead9a53f77c1",
+    "UserPointsContribution": "23ff2c2d60708379131178742327ead913b93b1bd6f665517a6d9085b73f661f",
+    "ContributeCommunityPointsCommunityGoal": "5774f0ea5d89587d73021a2e03c3c44777d903840c608754a1be519f51e37bb6",
     "Inventory": "3ab317a5753b25125f47d4ce962ebe928ff4e85047b77508340c94ebc20b6230",
     "DropsPage_ClaimDropRewards": "3b8a08f5a35dc95d7de229dea731a106a9aa9fa2e84c8f693fd159943f273e4f",
 }
@@ -89,6 +95,23 @@ class TwitchError(Exception):
 
 class SignInNeeded(TwitchError):
     """The saved sign-in doesn't work any more."""
+
+
+class Blocked(TwitchError):
+    """This network blocks the address Twitch counts watch time on (an ad blocker does that)."""
+
+    def __init__(self, host):
+        super().__init__(f"Your network blocks {host}, so Twitch doesn't count your watch time.")
+        self.host = host
+
+
+def is_blocked(host):
+    """True when the name has no address here, or one that leads nowhere (0.0.0.0), as DNS blockers answer."""
+    try:
+        found = {entry[4][0] for entry in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+    except OSError:
+        return True
+    return not any(ipaddress.ip_address(address.split("%")[0]).is_global for address in found)
 
 
 def new_device_id():
@@ -174,7 +197,45 @@ def validate(token):
     if status != 200:
         raise TwitchError(f"Twitch didn't answer the sign-in check ({status}).")
     data = json.loads(body)
-    return {"login": data.get("login", ""), "user_id": str(data.get("user_id", ""))}
+    return {"login": data.get("login", ""), "user_id": str(data.get("user_id", "")),
+            "scopes": [str(s) for s in data.get("scopes") or []]}
+
+
+def send_chat(token, login, channel, text, timeout=12):
+    """Type one line in a channel's chat, over a connection of its own. Raises TwitchError with Twitch's reason."""
+    text = " ".join(str(text).split())[:450]
+    if not re.fullmatch(r"\w{1,25}", channel, re.ASCII) or not text:
+        raise TwitchError("Nothing to send.")
+    sent, buffer, deadline = False, b"", time.monotonic() + timeout
+    try:
+        with socket.create_connection(("irc.chat.twitch.tv", 6697), timeout=timeout) as raw, \
+                ssl.create_default_context().wrap_socket(raw, server_hostname="irc.chat.twitch.tv") as chat:
+            chat.sendall(f"CAP REQ :twitch.tv/commands\r\nPASS oauth:{token}\r\nNICK {login}\r\n".encode())
+            while time.monotonic() < deadline:
+                chat.settimeout(max(0.1, deadline - time.monotonic()))
+                chunk = chat.recv(65536)
+                if not chunk:
+                    break
+                buffer += chunk
+                *lines, buffer = buffer.split(b"\r\n")
+                for line in (raw_line.decode("utf-8", "replace") for raw_line in lines):
+                    if line.startswith("PING"):
+                        chat.sendall(f"PONG{line[4:]}\r\n".encode())
+                    elif not sent and re.match(r":\S+ 001 ", line):
+                        chat.sendall(f"PRIVMSG #{channel} :{text}\r\n".encode())
+                        sent = True
+                    elif not sent and " NOTICE * :" in line:
+                        raise SignInNeeded("Twitch sign-in expired. Sign in again.")
+                    elif sent and f" USERSTATE #{channel}" in line:  # Twitch's answer to a line it took
+                        return
+                    elif sent and f" NOTICE #{channel} :" in line:
+                        raise TwitchError(line.split(f" NOTICE #{channel} :", 1)[1])
+    except OSError as exc:
+        if not sent:
+            raise TwitchError(f"Twitch chat can't be reached: {exc}") from exc
+    if sent:
+        raise TwitchError("Twitch didn't confirm it. Look in the chat before you send it again.")
+    raise TwitchError("Twitch chat didn't answer.")
 
 
 def dig(data, *path, default=None):
@@ -283,7 +344,8 @@ class TwitchClient:
         return channels
 
     def points_contexts(self, logins):
-        """{login: {"balance": int|None, "claim_id": str|None, "points_enabled": bool}} in batches."""
+        """{login: {"balance": int|None, "claim_id": str|None, "points_enabled": bool, "bonus": float}} in batches.
+        bonus: how much extra a sub gives per minute there (0.2 for tier 1, 0 without one)."""
         out = {}
         for start in range(0, len(logins), 20):
             chunk = logins[start:start + 20]
@@ -293,7 +355,10 @@ class TwitchClient:
                 points = dig(data, "community", "channel", "self", "communityPoints") or {}
                 settings = dig(data, "community", "channel", "communityPointsSettings") or {}
                 out[login] = {"balance": points.get("balance"), "claim_id": dig(points, "availableClaim", "id"),
-                              "points_enabled": settings.get("isEnabled", True) is not False}
+                              "points_enabled": settings.get("isEnabled", True) is not False,
+                              "bonus": sum(float(m.get("factor") or 0) for m in points.get("activeMultipliers") or []
+                                           if isinstance(m, dict)),
+                              "goals": [g for g in settings.get("goals") or [] if isinstance(g, dict)]}
         return out
 
     # Twitch's own rewards every channel can switch on; the rest are the channel's custom rewards.
@@ -353,6 +418,19 @@ class TwitchClient:
 
     def claim_points(self, channel_id, claim_id):
         self.gql("ClaimCommunityPoints", {"input": {"channelID": channel_id, "claimID": claim_id}})
+
+    def goal_contributions(self, login):
+        """{goal id: points this account gave it this stream}."""
+        data = self.gql("UserPointsContribution", {"channelLogin": login})
+        found = dig(data, "user", "channel", "self", "communityPoints", "goalContributions") or []
+        return {str(dig(g, "goal", "id")): int(g.get("userPointsContributedThisStream") or 0) for g in found}
+
+    def give_to_goal(self, channel_id, goal_id, points):
+        data = self.gql("ContributeCommunityPointsCommunityGoal", {"input": {
+            "amount": int(points), "channelID": channel_id, "goalID": goal_id, "transactionID": secrets.token_hex(16)}})
+        error = (data.get("contributeCommunityPointsCommunityGoal") or {}).get("error")
+        if error:
+            raise TwitchError((error.get("code") if isinstance(error, dict) else str(error)) or "Twitch refused it")
 
     def claim_moment(self, moment_id):
         self.gql("CommunityMomentCallout_Claim", {"input": {"momentID": moment_id}})
@@ -642,25 +720,27 @@ class TwitchClient:
             raise TwitchError("empty stream playlist")
         return lines[-1]  # the last one is the lowest quality
 
-    def watch_segments(self, playlist_url, seen, every_segment=False):
-        """HEAD the newest segment (or every new one). Returns how many were requested; raises when it fails."""
+    def watch_segments(self, playlist_url, seen):
+        """Ask for every new piece of the stream, as a player does: Twitch only counts watch time (points and drops)
+        for a stream whose pieces are requested. Returns how many were; raises when none came through."""
         status, body = http("GET", playlist_url, headers={"User-Agent": UA_WEB})
         if status != 200:
             raise TwitchError(f"stream playlist {status}")
         lines = body.decode("utf-8", "replace").splitlines()
         segments = [lines[i + 1].strip() for i, line in enumerate(lines[:-1]) if line.startswith("#EXTINF")]
-        if not every_segment:
-            segments = segments[-1:]
-        sent = 0
+        sent, failed = 0, 0
         for url in segments:
             if url in seen:
                 continue
             status, _ = http("HEAD", url, headers={"User-Agent": UA_WEB})
-            if status != 200:
-                raise TwitchError(f"segment {status}")
             seen.append(url)
-            sent += 1
+            if status == 200:
+                sent += 1
+            else:
+                failed = status
         del seen[:-200]
+        if failed and not sent:
+            raise TwitchError(f"stream pieces refused ({failed})")
         return sent
 
     def spade_url(self):
@@ -679,6 +759,16 @@ class TwitchClient:
         self._spade_url = (found.group(1), time.time())
         return found.group(1)
 
+    def check_watch_time(self):
+        """Raises when the address Twitch counts watch time on can't be reached. Sends nothing."""
+        host = urllib.parse.urlsplit(self.spade_url()).hostname or ""
+        if is_blocked(host):
+            raise Blocked(host)
+        try:
+            socket.create_connection((host, 443), timeout=10).close()
+        except OSError:
+            raise TwitchError(f"Your network can't reach {host}, so Twitch doesn't count your watch time.") from None
+
     def minute_watched(self, channel_id, login, broadcast_id, game="", game_id=""):
         """Tell Twitch this account watched a minute. True when Twitch accepted it."""
         properties = {"channel_id": channel_id, "broadcast_id": broadcast_id, "player": "site",
@@ -688,6 +778,15 @@ class TwitchClient:
             properties["game"], properties["game_id"] = game, game_id
         payload = json.dumps([{"event": "minute-watched", "properties": properties}], separators=(",", ":"))
         data = urllib.parse.urlencode({"data": base64.b64encode(payload.encode()).decode()}).encode()
-        status, _ = http("POST", self.spade_url(), data, {"User-Agent": UA_WEB,
-                                                          "Content-Type": "application/x-www-form-urlencoded"})
-        return status == 204
+        url = self.spade_url()
+        try:
+            status, _ = http("POST", url, data, {"User-Agent": UA_WEB, "Content-Type": "application/x-www-form-urlencoded"})
+        except TwitchError:
+            # the stream itself just came through, so it isn't the whole connection that's down
+            host = urllib.parse.urlsplit(url).hostname or ""
+            if is_blocked(host):
+                raise Blocked(host) from None
+            raise
+        if status != 204:
+            raise TwitchError(f"Twitch refused the watch time ({status})")
+        return True

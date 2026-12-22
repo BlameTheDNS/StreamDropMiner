@@ -49,7 +49,14 @@ public partial class App : Application
         }
 
         Notifier.Register();
-        Notifier.Activated += () => _window?.DispatcherQueue.TryEnqueue(ShowMainWindow);
+        Notifier.Activated += mention => _window?.DispatcherQueue.TryEnqueue(() =>
+        {
+            ShowMainWindow();
+            if (mention.Length > 0 && _window?.Content?.XamlRoot is { } root)
+            {
+                _ = Pages.ReplyDialog.ShowAsync(root, mention);
+            }
+        });
 
         _window = new MainWindow();
         MainWindow = _window;
@@ -119,14 +126,14 @@ public partial class App : Application
         {
             _tray = new TrayIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"), "StreamDrop Miner")
             {
-                IsQueueRunning = () => AppServices.State.QueueRunning
+                IsQueueRunning = () => AppServices.State.DropsRunning
             };
             _tray.OpenRequested += ShowMainWindow;
             _tray.ExitRequested += ExitApplication;
             _tray.CheckUpdatesRequested += () => _ = _window?.CheckForUpdatesAsync(userRequested: true);
             _tray.ToggleQueueRequested += async () =>
             {
-                var command = AppServices.State.QueueRunning ? "stop_queue" : "start_queue";
+                var command = AppServices.State.DropsRunning ? "stop_queue" : "start_queue";
                 var result = await AppServices.Bridge.SendCommandAsync(command);
                 if (result.HasValue)
                 {

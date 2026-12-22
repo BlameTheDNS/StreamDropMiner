@@ -21,9 +21,11 @@ public sealed partial class PointsPage : Page
     private static readonly int[] RangeDaysList = [7, 30, 90, 365, 0];
     private static readonly string[] StrategyValues = ["SMART", "MOST_VOTED", "HIGH_ODDS", "PERCENTAGE", "SMART_MONEY", "NUMBER_1", "NUMBER_2"];
     private static readonly string[] StrategyLabels = ["Smart", "Most voted", "High odds", "Best odds %", "Smart money", "Always side 1", "Always side 2"];
+    private static readonly string[] FilterValues = ["NONE", "TOTAL_USERS", "TOTAL_POINTS", "DECISION_USERS", "DECISION_POINTS", "PERCENTAGE_USERS", "ODDS", "ODDS_PERCENTAGE", "TOP_POINTS"];
+    private static readonly string[] FilterLabels = ["Always", "Voters in total", "Points in total", "Voters on my side", "Points on my side", "Share of voters on my side (%)", "Payout of my side (x)", "Chance by odds (%)", "Top bet on my side"];
     private static readonly string[] StrategyHelps =
     [
-        "Bets on the side most people pick, unless the gap is small: then on the side with the most points.",
+        "Bets on the side most people pick, unless it's close: then on the side that pays out the most.",
         "Bets on the side most people picked.",
         "Bets on the side that pays out the most.",
         "Bets on the side with the best chance by odds.",
@@ -31,6 +33,9 @@ public sealed partial class PointsPage : Page
         "Always bets on the first side.",
         "Always bets on the second side.",
     ];
+    // History also has the last 1 and 3 days; the overview draws whole days
+    private static readonly string[] HistoryLabels = ["1 day", "3 days", .. RangeLabels];
+    private static readonly int[] HistoryDaysList = [1, 3, .. RangeDaysList];
     private static string _lastTab = "channels";
 
     /// <summary>Opens the page on this tab next time (for links from other pages).</summary>
@@ -53,12 +58,19 @@ public sealed partial class PointsPage : Page
         _filling = true;
         RangeBox.ItemsSource = RangeLabels.ToList();
         RangeBox.SelectedIndex = 1;
-        HistoryRange.ItemsSource = RangeLabels.ToList();
-        HistoryRange.SelectedIndex = 1;
+        HistoryRange.ItemsSource = HistoryLabels.ToList();
+        HistoryRange.SelectedIndex = 3;
         StrategyBox.ItemsSource = StrategyLabels.ToList();
+        FilterBox.ItemsSource = FilterLabels.ToList();
         _filling = false;
         AppServices.State.PageEvent += State_PageEvent;
-        Unloaded += (_, _) => AppServices.State.PageEvent -= State_PageEvent;
+        AppServices.State.PropertyChanged += State_PropertyChanged;
+        Unloaded += (_, _) =>
+        {
+            AppServices.State.PageEvent -= State_PageEvent;
+            AppServices.State.PropertyChanged -= State_PropertyChanged;
+        };
+        ShowBlocked();
         // the theme is only known once the page is on screen
         Loaded += (_, _) =>
         {
@@ -77,6 +89,21 @@ public sealed partial class PointsPage : Page
         ShowTab(_lastTab);
         _ = LoadOverviewAsync();
         _ = LoadPredictionsAsync();
+    }
+
+    private void State_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AppState.TwitchBlocked))
+        {
+            DispatcherQueue.TryEnqueue(ShowBlocked);
+        }
+    }
+
+    private void ShowBlocked()
+    {
+        BlockedBar.Message = AppServices.State.TwitchBlocked;
+        BlockedBar.IsOpen = BlockedBar.Message.Length > 0;
+        BlockedBar.Visibility = BlockedBar.IsOpen ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void State_PageEvent(string type, JsonElement data)
@@ -417,7 +444,7 @@ public sealed partial class PointsPage : Page
             return;
         }
         var result = await AppServices.Bridge.SendCommandAsync("points_channel",
-            new { account = channel.Account, channel = channel.Channel, days = RangeDays(HistoryRange) });
+            new { account = channel.Account, channel = channel.Channel, days = HistoryRange.SelectedIndex >= 0 ? HistoryDaysList[HistoryRange.SelectedIndex] : 30 });
         if (result is not { } data || !data.TryGetProperty("series", out var series))
         {
             return;
@@ -504,6 +531,10 @@ public sealed partial class PointsPage : Page
             MaxPointsBox.Value = Num(bet, "max_points");
             GapBox.Value = Num(bet, "percentage_gap");
             DelayBox.Value = Num(bet, "delay");
+            MinPointsBox.Value = Num(bet, "minimum_points");
+            FilterBox.SelectedIndex = Math.Max(0, Array.IndexOf(FilterValues, Str(bet, "filter_by")));
+            WhereBox.SelectedIndex = Str(bet, "filter_where").StartsWith('L') ? 1 : 0;
+            FilterValueBox.Value = bet.TryGetProperty("filter_value", out var limit) && limit.ValueKind == JsonValueKind.Number ? limit.GetDouble() : 0;
             StealthSwitch.IsOn = bet.TryGetProperty("stealth_mode", out var stealth) && stealth.ValueKind == JsonValueKind.True;
         }
         UpdateBetControls();
@@ -515,7 +546,8 @@ public sealed partial class PointsPage : Page
         var index = Math.Max(0, StrategyBox.SelectedIndex);
         StrategyHelp.Text = StrategyHelps[index];
         GapBox.IsEnabled = StrategyValues[index] == "SMART";
-        foreach (var control in new Control[] { StrategyBox, PercentageBox, MaxPointsBox, DelayBox, StealthSwitch })
+        FilterValuePanel.Visibility = FilterBox.SelectedIndex > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var control in new Control[] { StrategyBox, PercentageBox, MaxPointsBox, DelayBox, StealthSwitch, MinPointsBox, FilterBox, WhereBox, FilterValueBox })
         {
             control.IsEnabled = PredictionsSwitch.IsOn;
         }
@@ -544,6 +576,10 @@ public sealed partial class PointsPage : Page
             ["percentage_gap"] = Whole(GapBox),
             ["delay"] = Whole(DelayBox),
             ["stealth_mode"] = StealthSwitch.IsOn,
+            ["minimum_points"] = Whole(MinPointsBox),
+            ["filter_by"] = FilterValues[Math.Max(0, FilterBox.SelectedIndex)],
+            ["filter_where"] = WhereBox.SelectedIndex == 1 ? "LTE" : "GTE",
+            ["filter_value"] = double.IsNaN(FilterValueBox.Value) ? 0 : FilterValueBox.Value,
         };
         _ = AppServices.Bridge.SendCommandAsync("update_settings",
             new Dictionary<string, object> { ["twitch_predictions"] = PredictionsSwitch.IsOn, ["twitch_bet"] = bet });

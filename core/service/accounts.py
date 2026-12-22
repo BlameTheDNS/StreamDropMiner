@@ -271,11 +271,6 @@ class AccountsMixin:
             "level_badge": check.get("level_badge") or "",
         }
 
-    def check_accounts(self, _payload=None):
-        """Check every account's login (and read streak and level) right away."""
-        self._check_accounts()
-        return {"ok": True, **self.state()}
-
     def _check_accounts(self, only=None):
         with self._lock:
             accounts = [(a.get("id"), a.get("name") or a.get("id")) for a in self.config.accounts if a.get("id")]

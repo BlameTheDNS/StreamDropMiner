@@ -105,8 +105,8 @@ def public_devices():
     return [{"endpoint": d["endpoint"], "name": d.get("name") or "Device", "added": d.get("added") or 0} for d in devices()]
 
 
-def send(title, message, url="./", only=None):
-    """Push to every device (or the one endpoint in only). Returns how many got it.
+def send(title, message, url="./", only=None, critical=False):
+    """Push to every device (or the one endpoint in only). Returns how many got it. critical: stays on screen until tapped.
     Devices the push service says are gone are dropped."""
     global last_error
     if not available():
@@ -117,12 +117,13 @@ def send(title, message, url="./", only=None):
     if not targets:
         return 0
     _ensure_key()
-    payload = json.dumps({"title": title, "body": message, "url": url, "tag": f"sdm-{int(time.time() * 1000)}"})
+    payload = json.dumps({"title": title, "body": message, "url": url, "tag": f"sdm-{int(time.time() * 1000)}",
+                          **({"critical": True} if critical else {})})
     delivered, gone, errors = 0, [], []
     for device in targets:
         try:
             webpush({"endpoint": device["endpoint"], "keys": device["keys"]}, payload, vapid_private_key=KEY_FILE,
-                    vapid_claims={"sub": CONTACT}, ttl=6 * 3600, timeout=10)
+                    vapid_claims={"sub": CONTACT}, ttl=6 * 3600, timeout=10, **({"headers": {"Urgency": "high"}} if critical else {}))
             delivered += 1
         except WebPushException as exc:
             response = getattr(exc, "response", None)

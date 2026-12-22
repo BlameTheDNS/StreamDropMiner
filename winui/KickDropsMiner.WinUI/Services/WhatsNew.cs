@@ -29,7 +29,7 @@ public static class WhatsNew
         return null;
     }
 
-    public static IReadOnlyList<(string Version, string Text)> Notes(int limit = 8)
+    public static IReadOnlyList<(string Version, string Text)> Notes(int limit = 7)
     {
         var dir = NotesDir();
         if (dir is null)
@@ -113,16 +113,17 @@ public static class WhatsNew
             Title = "What's new",
             Content = new ScrollViewer { Content = list, MaxHeight = 520, Padding = new Thickness(0, 0, 12, 0) },
             CloseButtonText = "Got it",
+            SecondaryButtonText = "Older releases",
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = root,
         };
         dialog.Resources["ContentDialogMaxWidth"] = 760.0;
 
-        // Shown by itself after an update: closes after 20 seconds unless you start reading (as on the Docker page)
+        // Shown by itself after an update: closes after 60 seconds unless you start reading (as on the Docker page)
         DispatcherTimer? timer = null;
         if (!force)
         {
-            var left = 20;
+            var left = 60;
             dialog.CloseButtonText = $"Got it ({left})";
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             timer.Tick += (_, _) =>
@@ -151,8 +152,12 @@ public static class WhatsNew
             dialog.AddHandler(UIElement.PointerWheelChangedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => Stop()), true);
             timer.Start();
         }
-        await dialog.ShowThemedAsync();
+        var clicked = await dialog.ShowThemedAsync();
         timer?.Stop();
+        if (clicked == ContentDialogResult.Secondary)
+        {
+            await Windows.System.Launcher.LaunchUriAsync(new Uri("https://github.com/BlameTheDNS/StreamDropMiner/releases"));
+        }
     }
 
     private static string Plain(string line) => Regex.Replace(line, @"\*\*(.+?)\*\*|`(.+?)`", m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value);

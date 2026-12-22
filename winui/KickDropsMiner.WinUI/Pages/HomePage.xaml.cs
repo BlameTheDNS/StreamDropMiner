@@ -7,59 +7,93 @@ namespace KickDropsMiner_WinUI.Pages;
 public sealed partial class HomePage : Page
 {
     public AppState State => AppServices.State;
-    public string StatusText => State.StatusText;
+    private readonly Microsoft.UI.Xaml.DispatcherTimer _pointsSoon = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly Microsoft.UI.Xaml.DispatcherTimer _today = new() { Interval = TimeSpan.FromMinutes(5) };
 
     public HomePage()
     {
         InitializeComponent();
         DataContext = State;
-        Loaded += (_, _) => { ApplyCardTheme(); LayoutQueues(); };
-        ActualThemeChanged += (_, _) => ApplyCardTheme();
+        // points come in per channel; adding up all of them once in a while is enough
+        _pointsSoon.Tick += (_, _) => { _pointsSoon.Stop(); _ = State.LoadPointsTodayAsync(); };
+        _today.Tick += (_, _) => { State.CountToday(); _ = State.LoadPointsTodayAsync(); };
+        Loaded += (_, _) =>
+        {
+            ApplyTheme();
+            LayoutQueues();
+            ShowRunning();
+            State.PropertyChanged += State_PropertyChanged;
+            State.PageEvent += State_PageEvent;
+            _today.Start();
+        };
+        Unloaded += (_, _) =>
+        {
+            State.PropertyChanged -= State_PropertyChanged;
+            State.PageEvent -= State_PageEvent;
+            _today.Stop();
+            _pointsSoon.Stop();
+        };
+        ActualThemeChanged += (_, _) => ApplyTheme();
         SizeChanged += (_, _) => LayoutQueues();
-        State.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(AppState.HasTwitch)) LayoutQueues(); };
-        _ = State.RefreshFromBridgeAsync();
+        _ = LoadAsync();
     }
 
-    private void ApplyCardTheme()
+    private async Task LoadAsync()
+    {
+        await State.RefreshFromBridgeAsync();
+        await Task.WhenAll(State.LoadDropHistoryAsync(), State.LoadRewardHistoryAsync(), State.LoadPointsTodayAsync());
+    }
+
+    private void State_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AppState.HasTwitch))
+        {
+            LayoutQueues();
+            _ = State.LoadPointsTodayAsync();
+        }
+        else if (e.PropertyName is nameof(AppState.DropsRunning) or nameof(AppState.StoppedNote))
+        {
+            ShowRunning();
+        }
+    }
+
+    private void State_PageEvent(string type, System.Text.Json.JsonElement data)
+    {
+        if (type == "points" && !_pointsSoon.IsEnabled)
+        {
+            _pointsSoon.Start();
+        }
+    }
+
+    /// <summary>One button: Stop drops while they run, Start drops (highlighted) when they don't.</summary>
+    private void ShowRunning()
+    {
+        ToggleButton.Content = State.DropsRunning ? "Stop drops" : "Start drops";
+        ToggleButton.Style = (Microsoft.UI.Xaml.Style)Microsoft.UI.Xaml.Application.Current.Resources[State.DropsRunning ? "DefaultButtonStyle" : "AccentButtonStyle"];
+        StoppedText.Visibility = State.StoppedNote.Length > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+    }
+
+    private void ApplyTheme()
     {
         DropItem.DarkTheme = ActualTheme == Microsoft.UI.Xaml.ElementTheme.Dark;
+        DropEntry.DarkTheme = DropItem.DarkTheme;
+        PointsNumber.Foreground = DropEntry.BrushFor("twitch");
+        CasesNumber.Foreground = DropItem.DropBrush;
         foreach (var drop in State.Drops)
         {
             drop.RefreshTheme();
         }
+        State.RefreshNowTheme();
     }
 
     /// <summary>Kick and Twitch queues side by side; stacked when the window is narrow or Twitch isn't used.</summary>
     private void LayoutQueues()
     {
-        var sideBySide = ActualWidth >= 1000 && State.HasTwitch;
+        var sideBySide = ActualWidth >= 720 && State.HasTwitch;
         TwitchColumn.Width = sideBySide ? new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Star) : new Microsoft.UI.Xaml.GridLength(0);
         Microsoft.UI.Xaml.Controls.Grid.SetColumn(TwitchQueue, sideBySide ? 1 : 0);
         Microsoft.UI.Xaml.Controls.Grid.SetRow(TwitchQueue, sideBySide ? 0 : 1);
         Queues.ColumnSpacing = sideBySide ? 14 : 0;
-    }
-
-    /// <summary>Gently pulses the coloured dot on a "Now watching" card.</summary>
-    private void PulseDot_Loaded(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-    {
-        if (sender is not Microsoft.UI.Xaml.Shapes.Ellipse dot)
-        {
-            return;
-        }
-
-        var animation = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
-        {
-            From = 1.0,
-            To = 0.3,
-            Duration = new Microsoft.UI.Xaml.Duration(TimeSpan.FromMilliseconds(900)),
-            AutoReverse = true,
-            RepeatBehavior = Microsoft.UI.Xaml.Media.Animation.RepeatBehavior.Forever
-        };
-        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(animation, dot);
-        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, "Opacity");
-        var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-        storyboard.Children.Add(animation);
-        storyboard.Begin();
     }
 
     private async void AddLink_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
@@ -180,37 +214,56 @@ public sealed partial class HomePage : Page
 
     private async void Refresh_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
-        await State.RefreshFromBridgeAsync();
-    }
-
-    private async void StartQueue_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-    {
-        State.TwitchQueueNow(true);
-        var result = await AppServices.Bridge.SendCommandAsync("start_queue");
-        if (result.HasValue)
+        // both sites: Kick's drop progress, and Twitch's campaigns
+        RefreshButton.IsEnabled = false;
+        try
         {
-            State.ApplyBackendState(result.Value);
+            var kick = State.Accounts.Count > 0 ? AppServices.Bridge.SendCommandAsync("sync_progress") : null;
+            var others = Task.WhenAll(State.HasTwitch ? State.LoadTwitchDropsAsync(true) : Task.CompletedTask,
+                State.LoadDropHistoryAsync(), State.LoadRewardHistoryAsync(), State.LoadPointsTodayAsync());
+            if (kick is not null && await kick is { } result)
+            {
+                State.ApplyBackendState(result);
+            }
+            await others;
         }
-        Bindings.Update();
-    }
-
-    private async void StopQueue_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-    {
-        State.TwitchQueueNow(false);
-        var result = await AppServices.Bridge.SendCommandAsync("stop_queue");
-        if (result.HasValue)
+        finally
         {
-            State.ApplyBackendState(result.Value);
+            RefreshButton.IsEnabled = true;
         }
-        Bindings.Update();
     }
 
-    private async void SkipCreator_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    private async void ToggleDrops_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
-        // With parallel accounts several streams run at once: skip the selected one.
-        var result = DropList.SelectedItem is DropItem selected && !string.IsNullOrEmpty(selected.Id)
-            ? await AppServices.Bridge.SendCommandAsync("skip_creator", new { item_id = selected.Id })
-            : await AppServices.Bridge.SendCommandAsync("skip_creator");
+        var start = !State.DropsRunning;
+        State.DropsNow(start);
+        await SendAsync(start ? "start_queue" : "stop_queue");
+    }
+
+    /// <summary>Skip on a card leaves only that channel.</summary>
+    private async void Skip_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: NowCard card } button)
+        {
+            return;
+        }
+        button.IsEnabled = false;
+        var info = card.Info;
+        await SendAsync("skip_creator", info.SkipLogin.Length > 0 ? new { twitch_account = info.SkipLogin } : new { item_id = info.SkipItem });
+        button.IsEnabled = true;
+    }
+
+    private async void StopCases_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        foreach (var id in State.Drops.Where(d => d.IsRewardCase).Select(d => d.Id).ToList())
+        {
+            await SendAsync("remove", new { item_id = id });
+        }
+    }
+
+    private async Task SendAsync(string command, object? payload = null)
+    {
+        var result = payload is null ? await AppServices.Bridge.SendCommandAsync(command) : await AppServices.Bridge.SendCommandAsync(command, payload);
         if (result.HasValue)
         {
             State.ApplyBackendState(result.Value);

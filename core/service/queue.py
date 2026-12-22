@@ -126,8 +126,14 @@ class QueueMixin:
             return {"ok": True, **self.state()}
 
     def skip_creator(self, payload=None):
-        """Skip the Kick creator being watched and the Twitch drop channel(s)."""
+        """Skip the Kick creator being watched and the Twitch drop channel(s); or only one of them:
+        {"item_id"} for a Kick stream, {"twitch_account"} for that account's drop channel."""
         payload = payload or {}
+        login = str(payload.get("twitch_account") or "").lower()
+        if login:
+            if not self._twitch_skip(login):
+                return {"ok": False, "error": "No Twitch drop channel to skip"}
+            return {"ok": True, **self.state()}
         skipped = [] if payload.get("item_id") else self._twitch_skip()
         result = self._skip_kick_creator(payload)
         if not result.get("ok") and skipped:
@@ -150,7 +156,10 @@ class QueueMixin:
                 self._emit_state()
                 return {"ok": True, **self.state()}
         with self._lock:
-            idx = self._find_item_index(payload.get("item_id")) if payload.get("item_id") in self.workers else None
+            wanted = payload.get("item_id")
+            if wanted and wanted not in self.workers and wanted != self.queue_current_item_id:
+                return {"ok": False, "error": "That channel isn't being watched any more"}
+            idx = self._find_item_index(wanted) if wanted in self.workers else None
             if idx is None:
                 idx = self._find_item_index(self.queue_current_item_id)
             if idx is None and self.workers:
@@ -276,6 +285,8 @@ class QueueMixin:
             count = len(self.config.items)
             start_idx = max(0, min(int(start_idx or 0), count))
             order = list(range(start_idx, count)) + list(range(0, start_idx))
+            if not self._drops_wanted():
+                order = []
             now = time.monotonic()
             busy = self._busy_lanes()
             waiting_for_start = False
@@ -375,6 +386,23 @@ class QueueMixin:
                 self._notify("Queue finished", "All drops in the queue are done.", event="queue_finished")
             self._emit_state()
 
+    def _drops_wanted(self):
+        """False with "Only cases": the queue's drops wait and keep their progress."""
+        return bool(getattr(self.config, "kick_drops", True))
+
+    def _kick_drops_changed(self):
+        """Settings changed what Kick watches while the queue runs (caller holds the lock)."""
+        if not self.queue_running:
+            return
+        if not self._drops_wanted():
+            self._cancel_start_wait_timer()
+            for item_id, worker in list(self.workers.items()):
+                self._save_worker_progress(item_id, "only reward cases are watched now")
+                self._ignored_finishes.add(item_id)
+                self.workers.pop(item_id, None)
+                threading.Thread(target=worker.stop, daemon=True).start()
+        self._actions.put(("run_from", 0))
+
     def _lane(self, item):
         if not getattr(self.config, "parallel_accounts", False):
             return "_all"
@@ -407,7 +435,7 @@ class QueueMixin:
 
     def _start_item_inner(self, item_id):
         with self._lock:
-            if not self.queue_running or item_id in self.workers:
+            if not self.queue_running or item_id in self.workers or not self._drops_wanted():
                 return
             idx = self._find_item_index(item_id)
             if idx is None:
@@ -899,7 +927,7 @@ class QueueMixin:
                 return
             try:
                 with self._lock:
-                    if not self.queue_running:
+                    if not self.queue_running or not self._drops_wanted():
                         continue
                     busy = self._busy_lanes()
                     items = [

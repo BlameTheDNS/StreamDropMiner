@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import collections
+import hashlib
 import hmac
 import io
 import json
@@ -70,7 +71,7 @@ ALLOWED_COMMANDS = {
     "update_settings", "sync_progress", "reward_history", "drop_history",
     "points_overview", "points_channel", "points_predictions", "subscriptions", "twitch_import",
     "twitch_login_start", "twitch_login_cancel", "twitch_remove_account", "twitch_rename_account", "remove_twitch_link", "twitch_drops",
-    "twitch_rewards", "twitch_reward_alert", "push_info", "push_subscribe", "push_unsubscribe", "push_test",
+    "twitch_rewards", "twitch_reward_alert", "twitch_mention", "twitch_reply", "push_info", "push_subscribe", "push_unsubscribe", "push_test",
     "export_data", "import_data", "add_auto_games_now",
     "backup_list", "backup_create", "backup_delete", "backup_restore",
 }
@@ -144,7 +145,7 @@ class EventHub:
                 self._pending_state = event.get("state")
             return
         if event.get("type") == "notify":
-            forward_notification(event.get("title", ""), event.get("message", ""))
+            forward_notification(event.get("title", ""), "\n".join(p for p in (event.get("message", ""), event.get("url")) if p), bool(event.get("critical")))
         if event.get("type") == "log" and isinstance(event.get("log"), dict):
             # Also in `docker logs`, so problems can be read without opening the page.
             entry = event["log"]
@@ -172,10 +173,21 @@ class EventHub:
                 self._broadcast({"type": "state", "state": state})
 
 
+def page_build(folder):
+    """A stamp of the page's own files. Open pages compare it, and reload themselves after an update."""
+    stamp = hashlib.sha256()
+    for name in sorted(os.listdir(folder)):
+        path = os.path.join(folder, name)
+        if os.path.isfile(path):
+            with open(path, "rb") as file:
+                stamp.update(name.encode() + b"\0" + file.read())
+    return stamp.hexdigest()[:12]
+
+
 NOTES_DIR = os.path.join(APP_DIR, "docs", "release-notes")
 
 
-def release_notes(limit=8):
+def release_notes(limit=7):
     """The newest release notes, newest first: [{"version": "2.6.0", "text": markdown}]."""
     notes = []
     try:
@@ -193,7 +205,7 @@ def release_notes(limit=8):
         with open(os.path.join(NOTES_DIR, name), encoding="utf-8") as file:
             notes.append((key, {"version": version, "text": file.read()}))
     notes.sort(key=lambda entry: entry[0], reverse=True)
-    return test_build_notes() + [note for _, note in notes[:limit]]
+    return (test_build_notes() + [note for _, note in notes])[:limit]
 
 
 def test_build_notes(running=None):
@@ -267,7 +279,7 @@ class UpdateCheck:
 UPDATES = UpdateCheck()
 
 
-def forward_notification(title, message):
+def forward_notification(title, message, critical=False):
     if not NOTIFY_URL:
         return
 
@@ -279,6 +291,8 @@ def forward_notification(title, message):
             else:  # ntfy and other plain-text webhooks
                 body = message.encode("utf-8")
                 headers = {"Title": title.encode("ascii", "replace").decode("ascii"), "Content-Type": "text/plain; charset=utf-8"}
+                if critical:
+                    headers["Priority"] = "urgent"
             request = urllib.request.Request(NOTIFY_URL, data=body, headers=headers, method="POST")
             urllib.request.urlopen(request, timeout=10).close()
         except Exception as exc:
@@ -288,6 +302,7 @@ def forward_notification(title, message):
 
 
 HUB = EventHub()
+PAGE_BUILD = page_build(STATIC_DIR) + "-" + os.environ.get("KDM_VERSION", "dev")
 BACKEND = None  # created in main() so the server is listening before Chrome starts
 
 
@@ -359,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/info":
             return self._send_json(200, {"lite": LITE, "vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_token": VNC_TOKEN, "password": bool(PASSWORD),
                                           "low_bandwidth": LOW_BANDWIDTH,
-                                          "version": os.environ.get("KDM_VERSION", "dev"),
+                                          "version": os.environ.get("KDM_VERSION", "dev"), "build": PAGE_BUILD,
                                           "latest": UPDATES.latest})
         return self._static(path)
 

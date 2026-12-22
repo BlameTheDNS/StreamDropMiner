@@ -27,16 +27,6 @@ public sealed class TwitchDropRow
     public Brush TwitchBrush => DropEntry.BrushFor("twitch");
 }
 
-/// <summary>A channel earning Twitch points right now, for the Main menu strip.</summary>
-public sealed record EarningCard
-{
-    public string Name { get; init; } = "";
-    public string Subtitle { get; init; } = "";
-    public bool IsChannel { get; init; } = true;
-    public Visibility ChipVisibility => IsChannel ? Visibility.Visible : Visibility.Collapsed;
-    public Brush TwitchBrush => DropEntry.BrushFor("twitch");
-}
-
 /// <summary>Twitch's box art addresses carry {width}x{height} placeholders.</summary>
 public static class TwitchImages
 {

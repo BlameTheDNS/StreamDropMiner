@@ -159,6 +159,57 @@ class PointsMixin:
                         self._notify_gift_sub(sub)
         return added
 
+    def _sub_reminder_loop(self):
+        time.sleep(180)  # the accounts' own lists come in first
+        while not getattr(self, "_shutting_down", False):
+            try:
+                self._remind_subs()
+            except Exception as exc:
+                debug_print(f"DEBUG: Sub reminders failed: {exc}")
+            time.sleep(3600)
+
+    def _remind_subs(self, now=None):
+        """Tell once per end date: a sub that stops within 3 days, and a Prime sub that ended (so it can be used again)."""
+        now = now or datetime.now(timezone.utc)
+        told = []
+        with self._points_lock():
+            subs = self._load_subscriptions()
+            ends, changed = {}, False
+            for sub in subs:
+                try:
+                    when = datetime.fromisoformat(str(sub.get("ends_at") or "").replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                ends[sub["key"]] = when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+            def same(a, b, *fields):
+                return all(str(a.get(f) or "").lower() == str(b.get(f) or "").lower() for f in fields)
+
+            for sub in subs:
+                end = ends.get(sub["key"])
+                if not end or sub.get("renews"):
+                    continue
+                prime, channel = sub.get("kind") == "prime", sub.get("channel")
+                platform = sub.get("platform") or "twitch"
+                if now < end <= now + timedelta(days=3) and sub.get("told_ending") != sub["ends_at"]:
+                    # not when another sub to the same channel goes on longer
+                    if not any(o is not sub and same(o, sub, "platform", "account", "channel") and (ends.get(o["key"]) or now) > end for o in subs):
+                        day = end.astimezone()
+                        what = {"gift": "gift sub", "prime": "Prime sub"}.get(sub.get("kind"), "sub")
+                        told.append((f"Sub to {channel} ends soon", f"Your {what} ends {day:%a} {day.day} {day:%b} at {day:%H:%M}.", platform))
+                    sub["told_ending"] = sub["ends_at"]
+                elif prime and now - timedelta(days=3) < end <= now - timedelta(hours=2) and sub.get("told_free") != sub["ends_at"]:
+                    if not any(o.get("kind") == "prime" and same(o, sub, "account") and (ends.get(o["key"]) or now) > now for o in subs):
+                        told.append(("Prime sub free again", f"Your Prime sub to {channel} ended: you can use it on a channel again.", platform))
+                    sub["told_free"] = sub["ends_at"]
+                else:
+                    continue
+                changed = True
+            if changed:
+                self._save_subscriptions(subs)
+        for title, message, platform in told:
+            self._notify(title, message, event="sub_ending", platform=platform)
+
     def _notify_gift_sub(self, sub):
         gifter = sub.get("gifter") or "Someone"
         try:
@@ -321,7 +372,18 @@ class PointsMixin:
             return {"ok": False, "error": "No channel given"}
         days = int((payload or {}).get("days") or 30)
         series, events = self._read_points(account or "", channel)
-        if days > 0:
+        if 0 < days <= 3:
+            # the last 24 (or 72) hours up to now, with the balance it started from
+            now = int(time.time() * 1000)
+            since = now - days * DAY_MS
+            start = _value_at(series, since)
+            series = [p for p in series if p[0] > since]
+            if start is not None:
+                series.insert(0, [since, start])
+            if series:
+                series.append([now, series[-1][1]])
+            events = [e for e in events if e[0] >= since]
+        elif days > 0:
             since = _local_midnight_ms() - (days - 1) * DAY_MS
             series = [p for p in series if p[0] >= since]
             events = [e for e in events if e[0] >= since]
@@ -453,7 +515,8 @@ class PointsMixin:
         """Copy the old miner's switches and bet strategy. Returns the names that were set."""
         streamer, bet = run.get("streamer") or {}, run.get("bet") or {}
         mapping = {"make_predictions": "twitch_predictions", "follow_raid": "twitch_follow_raids",
-                   "watch_streak": "twitch_watch_streaks", "claim_moments": "twitch_bonus_chests"}
+                   "watch_streak": "twitch_watch_streaks", "claim_moments": "twitch_bonus_chests",
+                   "community_goals": "twitch_community_goals"}
         changed = []
         with self._lock:
             for old, new in mapping.items():

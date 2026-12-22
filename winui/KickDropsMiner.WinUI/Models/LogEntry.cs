@@ -7,5 +7,6 @@ public sealed class LogEntry
     public string Creator { get; set; } = "";
     public string Message { get; set; } = "";
     public string Platform { get; set; } = "";  // "kick", "twitch", or "" for general lines
+    public string Mention { get; set; } = "";  // the id of a chat mention that can be answered
     public string Display => $"[{Time:HH:mm:ss}] {Message}";
 }

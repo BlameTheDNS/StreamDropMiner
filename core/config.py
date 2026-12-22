@@ -1,6 +1,7 @@
 """Settings, accounts and the drop queue, kept in config.json."""
 import json
 import os
+import re
 import uuid
 
 from utils.helpers import CONFIG_FILE
@@ -38,6 +39,16 @@ def _ids(value):
     return out[:200]
 
 
+def _logins(value):
+    """Twitch channel names in lower case, each once, in order."""
+    out = []
+    for name in value if isinstance(value, list) else []:
+        name = str(name or "").strip().lstrip("@").lower()
+        if re.fullmatch(r"\w{1,25}", name, re.ASCII) and name not in out:
+            out.append(name)
+    return out[:50]
+
+
 def _quality(value):
     value = str(value or "160")
     return value if value in QUALITIES else "160"
@@ -45,6 +56,30 @@ def _quality(value):
 
 def _event_table(value):
     return value if isinstance(value, dict) else {}
+
+
+REPLIES = ["Hey!", "Yes!", "Not today", "haha", "Thanks!"]
+
+
+DANGER_WORDS = ["ban", "bans", "banned", "timeout", "lurker", "lurkers", "lurking", "bot", "bots", "viewbot", "viewbots", "afk"]
+
+
+def _texts(value, default=()):
+    """Short texts, each once, in order."""
+    out = []
+    for text in value if isinstance(value, list) else default:
+        text = " ".join(str(text or "").split())[:200]
+        if text and text.lower() not in [t.lower() for t in out]:
+            out.append(text)
+    return out[:50]
+
+
+def _replies(value):
+    return _texts(value, REPLIES)
+
+
+def _danger(value):
+    return _texts(value, DANGER_WORDS)
 
 
 def _game_names(value):
@@ -56,7 +91,9 @@ def _recent_ids(value):
 
 
 BET_DEFAULTS = {"strategy": "SMART", "percentage": 5, "percentage_gap": 20, "max_points": 50000,
-                "minimum_points": 0, "stealth_mode": True, "delay_mode": "FROM_END", "delay": 6}
+                "minimum_points": 0, "stealth_mode": True, "delay_mode": "FROM_END", "delay": 6,
+                # only bet when: filter_by (NONE or the old miner's names) GTE/LTE/GT/LT filter_value
+                "filter_by": "NONE", "filter_where": "GTE", "filter_value": 0.0}
 
 
 def _bet(value):
@@ -68,6 +105,9 @@ def _bet(value):
             if isinstance(default, bool):
                 if isinstance(got, bool):
                     result[key] = got
+            elif isinstance(default, float):
+                if isinstance(got, (int, float)) and not isinstance(got, bool) and got >= 0:
+                    result[key] = float(got)
             elif isinstance(default, int):
                 if isinstance(got, (int, float)) and not isinstance(got, bool) and got >= 0:
                     result[key] = int(got)
@@ -99,7 +139,9 @@ SETTINGS = {
     "show_in_viewer": (True, _flag),  # Docker: players stay on the screen the viewer shows
     "notify_pwa_first": (False, _flag),  # Discord/Pushover only when no installed app (PWA) got the push
     "notify_events": ({}, _event_table),  # {event: {channel: on}}; missing means on
-    "auto_add_games": ([], _game_names),  # games whose new drops are queued automatically
+    "auto_add_games": ([], _game_names),  # Kick games whose new drops are queued automatically
+    "twitch_games": ([], _game_names),  # Twitch games whose campaigns are farmed without adding them
+    "kick_drops": (True, _flag),  # off: only reward cases, the queue's drops wait
     "auto_add_account": ("", _text),  # their account ("" = the first)
     "auto_added_ids": ([], _recent_ids),  # added that way once; removing one keeps it out
     "pushover_user": ("", _text),
@@ -116,12 +158,17 @@ SETTINGS = {
     "twitch_follow_raids": (True, _flag),
     "twitch_watch_streaks": (True, _flag),
     "twitch_chat": (True, _flag),  # sit in chat without typing
+    "twitch_replies": (REPLIES, _replies),  # ready-made replies to a mention
+    "twitch_words": ([], _texts),  # tell me when one of these comes by in chat
+    "twitch_danger_words": (DANGER_WORDS, _danger),  # an emergency when said to you, or by a moderator
     "twitch_predictions": (True, _flag),
     "twitch_drops": (True, _flag),  # watch for Twitch drops on followed channels and claim them
     "twitch_drops_all": (False, _flag),  # also every other game's drops, on channels you don't follow
     "twitch_added_drops": ([], _ids),  # campaigns added on Browse drops: farmed first, on any channel
     "twitch_drop_order": ([], _ids),  # your priority order of Twitch campaigns (the arrows on the Main menu)
     "twitch_drops_followed_only": (False, _flag),
+    "twitch_community_goals": (False, _flag),  # give points to a channel's community goals
+    "twitch_favourites": ([], _logins),  # channels watched for points before the others
     "twitch_drops_paused": (False, _flag),
     "twitch_reward_alerts": ([], _as_is),  # [{account, channel, reward_id, title, cost, notified}]: tell me at this many points
     "twitch_manual": ([], _as_is),  # Add link: [{id, channel, account, minutes, watched}] Twitch channels to watch  # Stop queue on the Main menu stops Twitch drops too (points go on)  # drops only on channels you follow (added ones excepted)
@@ -136,7 +183,7 @@ SETTINGS = {
 
 def _fresh(default):
     """A new copy of a list or dict default, so instances never share one."""
-    return type(default)() if isinstance(default, (list, dict)) else default
+    return type(default)(default) if isinstance(default, (list, dict)) else default
 
 
 def _fill_item(item):
@@ -184,6 +231,8 @@ class Config:
         ids_added = [_fill_item(item) for item in self.items]
         for name, (default, read) in SETTINGS.items():
             setattr(self, name, read(data[name]) if name in data else _fresh(default))
+        if "twitch_games" not in data:  # until 3.2.0 one list counted for both sites
+            self.twitch_games = list(self.auto_add_games)
         self._settle()
         self._tidy_accounts()
         if any(ids_added):

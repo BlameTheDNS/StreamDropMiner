@@ -8,6 +8,8 @@ from core.twitch.miner import TwitchMiner
 TWITCH_ACCOUNTS_DIR = os.path.join(DATA_DIR, "twitch", "accounts")
 POINTS_EMIT_SECONDS = 20  # the Points page refreshes at most this often from live points
 TWITCH_DROPS_CACHE = "twitch_drops_cache.json"  # Browse drops' Twitch list, as last seen
+MENTIONS_FILE = os.path.join(DATA_DIR, "twitch", "mentions.json")
+MENTIONS_KEPT = 100
 
 
 class TokenStore:
@@ -45,6 +47,14 @@ class TokenStore:
             pass
 
 
+class StreakStore(TokenStore):
+    """What an account watched of each stream, so a restart doesn't do the streaks again."""
+
+    def __init__(self, login):
+        super().__init__(login)
+        self.path = os.path.join(DATA_DIR, "twitch", "streaks", f"{login.lower()}.json")
+
+
 class TwitchMixin:
     """Part of WinUIBackend: Twitch accounts and their channel points."""
 
@@ -56,8 +66,80 @@ class TwitchMixin:
 
     def _twitch_start_later(self):
         time.sleep(3)
+        self._twitch_old_mentions()
         self._twitch_sync_miners()
+        threading.Thread(target=self._sub_reminder_loop, name="sub-reminders", daemon=True).start()
         threading.Thread(target=self._twitch_alias_loop, name="twitch-alias", daemon=True).start()
+
+    def _twitch_mention(self, who, channel, text, account="", kind=""):
+        """Log who mentioned (or, kind "warning", may be warning) you and keep it, so a restart doesn't lose it (the log starts empty). Returns its id."""
+        entry = {"id": uuid.uuid4().hex, "at": time.time(), "who": who, "channel": channel, "text": text, "account": account,
+                 "kind": kind}
+        with self._lock:
+            self._twitch_save_mentions(self._twitch_mentions() + [entry])
+        self._log(self._mention_line(entry), "Twitch points", channel, platform="twitch", mention=entry["id"])
+        return entry["id"]
+
+    @staticmethod
+    def _mention_line(m):
+        what = "may be warning you" if m.get("kind") == "warning" else "mentioned you"
+        return f"{m.get('who')} {what} at {m.get('channel')}: {m.get('text')}"
+
+    def _twitch_save_mentions(self, mentions):
+        try:
+            os.makedirs(os.path.dirname(MENTIONS_FILE), exist_ok=True)
+            with open(MENTIONS_FILE + ".tmp", "w", encoding="utf-8") as handle:
+                json.dump(mentions[-MENTIONS_KEPT:], handle)
+            os.replace(MENTIONS_FILE + ".tmp", MENTIONS_FILE)
+        except OSError as exc:
+            debug_print(f"DEBUG: Saving a mention failed: {exc}")
+
+    def _twitch_find_mention(self, payload):
+        wanted = str((payload or {}).get("id") or "")
+        return next((m for m in self._twitch_mentions() if wanted and m.get("id") == wanted), None)
+
+    def twitch_mention(self, payload):
+        """One mention for the reply box, with the ready-made replies and whether this sign-in may type in chat."""
+        found = self._twitch_find_mention(payload)
+        if not found:
+            return {"ok": False, "error": "That mention isn't kept any more."}
+        saved = TokenStore(found.get("account") or "-").load()
+        return {"ok": True, "mention": found, "can_send": tw.CHAT_SCOPE in (saved.get("scopes") or []),
+                "replies": list(getattr(self.config, "twitch_replies", []) or [])}
+
+    def twitch_reply(self, payload):
+        """Send the user's reply to a mention: {id, text}. "sent" says whether Twitch took it, "error" why not."""
+        found = self._twitch_find_mention(payload)
+        text = " ".join(str((payload or {}).get("text") or "").split())[:400]
+        if not found or not text:
+            return {"ok": True, "sent": False, "error": "Type a reply first." if found else "That mention isn't kept any more."}
+        miner = getattr(self, "_twitch_miners", {}).get(found.get("account"))
+        if not miner:
+            return {"ok": True, "sent": False, "error": "Twitch is off for this account."}
+        try:
+            miner.say(found["channel"], f"@{found['who']} {text}")
+        except tw.TwitchError as exc:
+            return {"ok": True, "sent": False, "error": str(exc)}
+        with self._lock:
+            self._twitch_save_mentions([{**m, "answer": text} if m.get("id") == found["id"] else m for m in self._twitch_mentions()])
+        self._log(f"You answered {found['who']} at {found['channel']}: {text}", "Twitch points", found["channel"], platform="twitch")
+        return {"ok": True, "sent": True}
+
+    def _twitch_mentions(self):
+        try:
+            with open(MENTIONS_FILE, encoding="utf-8") as handle:
+                found = json.load(handle)
+        except (OSError, ValueError):
+            return []
+        return [m for m in found if isinstance(m, dict) and isinstance(m.get("at"), (int, float))] if isinstance(found, list) else []
+
+    def _twitch_old_mentions(self):
+        """After a start: put last week's mentions back in the log, with their own date."""
+        for m in self._twitch_mentions():
+            if time.time() - m["at"] < 7 * 86400:
+                when = datetime.fromtimestamp(m["at"])
+                self._log(f"{when.day} {when.strftime('%b %H:%M')}: {self._mention_line(m)}",
+                          "Twitch points", m.get("channel"), platform="twitch", mention=m.get("id") or "")
 
     def _twitch_alias_loop(self):
         """An imported account that is really a signed-in one gets merged into it (once its balances are in)."""
@@ -94,6 +176,7 @@ class TwitchMixin:
                 "platform": "twitch",
                 "state": state, "error": status.get("error", ""), "channels": status.get("channels", 0),
                 "online": status.get("online", 0), "watching": status.get("watching", []),
+                "blocked": getattr(miner, "blocked", "") if miner else "",
             })
         return rows
 
@@ -142,6 +225,7 @@ class TwitchMixin:
         login = who["login"].lower()
         TokenStore(login).save({"access_token": token["access_token"], "refresh_token": token.get("refresh_token", ""),
                                 "device_id": device_id, "login": login, "user_id": who["user_id"],
+                                "scopes": who.get("scopes") or [],
                                 "subs_synced": bool((TokenStore(login).load() or {}).get("subs_synced"))})
         with self._lock:
             accounts = [a for a in self._twitch_accounts() if a.get("login") != login]
@@ -221,9 +305,10 @@ class TwitchMixin:
             miner.drops_paused(not running)
         self._emit_state()
 
-    def _twitch_skip(self):
-        """Skip creator for Twitch: the names of the drop channels left."""
-        return [name for name in (m.skip_drop_channel() for m in list(getattr(self, "_twitch_miners", {}).values())) if name]
+    def _twitch_skip(self, only=""):
+        """Skip creator for Twitch, on every account or only one: the names of the drop channels left."""
+        miners = [m for login, m in list(getattr(self, "_twitch_miners", {}).items()) if not only or login.lower() == only]
+        return [name for name in (m.skip_drop_channel() for m in miners) if name]
 
     def twitch_rename_account(self, payload):
         """The name shown here; the Twitch account itself stays as it is."""
@@ -250,6 +335,7 @@ class TwitchMixin:
             self.config.twitch_accounts = [a for a in self._twitch_accounts() if a.get("login") != login]
             self.config.save()
         TokenStore(login).delete()
+        StreakStore(login).delete()
         self._log(f"Removed Twitch account {login} (its points history stays)", "Accounts", login, platform="twitch")
         return {"ok": True, **self.state()}
 
@@ -265,7 +351,11 @@ class TwitchMixin:
         settings["twitch_drops_followed_only"] = bool(getattr(self.config, "twitch_drops_followed_only", False))
         settings["twitch_drops_paused"] = bool(getattr(self.config, "twitch_drops_paused", False))
         settings["twitch_manual"] = [dict(e) for e in self._twitch_manual()]
-        settings["auto_add_games"] = list(getattr(self.config, "auto_add_games", []) or [])
+        settings["twitch_community_goals"] = bool(getattr(self.config, "twitch_community_goals", False))
+        settings["twitch_favourites"] = list(getattr(self.config, "twitch_favourites", []) or [])
+        settings["twitch_words"] = list(getattr(self.config, "twitch_words", []) or [])
+        settings["twitch_danger_words"] = list(getattr(self.config, "twitch_danger_words", []) or [])
+        settings["auto_add_games"] = list(getattr(self.config, "twitch_games", []) or [])
         settings["twitch_bet"] = dict(getattr(self.config, "twitch_bet", {}) or {})
         return settings
 
@@ -286,7 +376,10 @@ class TwitchMixin:
             if not store.load().get("access_token"):
                 continue
             miner = TwitchMiner(
-                store, self._twitch_settings,
+                store, self._twitch_settings, memory=StreakStore(login),
+                on_notify=lambda event, title, message, url="", mention="", critical=False: self._notify(
+                    title, message, event=event, platform="twitch", url=url, mention=mention, critical=critical),
+                on_mention=lambda who, channel, text, kind="", login=login: self._twitch_mention(who, channel, text, login, kind),
                 on_log=lambda message, channel, login=login: self._log(message, "Twitch points", channel, platform="twitch"),
                 on_points=self._twitch_points,
                 on_subs=lambda subs, first: self.add_subscriptions(subs, notify_new=not first),
@@ -374,7 +467,29 @@ class TwitchMixin:
         snapshots = dict(self._twitch_drop_cache())
         signed_in = {a.get("login") for a in self._twitch_accounts() if a.get("login")}
         return {"ok": True, "refreshing": refreshing,
-                "accounts": [snapshots[l] for l in sorted(snapshots) if l in signed_in]}
+                "accounts": [self._with_claimed(snapshots[l]) for l in sorted(snapshots) if l in signed_in]}
+
+    def _with_claimed(self, snapshot):
+        """The snapshot plus running campaigns Twitch doesn't list any more because you have everything,
+        from the drop history."""
+        listed = {c.get("id") for c in snapshot.get("campaigns") or []}
+        now = datetime.now(timezone.utc).isoformat()[:19]
+        gone = {}
+        for e in list(getattr(self, "_drop_history", None) or []):
+            cid = e.get("campaign_id")
+            if (not cid or cid in listed or e.get("account_id") != f"twitch:{snapshot.get('login')}"
+                    or str(e.get("campaign_ends_at") or "")[:19] <= now):
+                continue
+            c = gone.setdefault(cid, {
+                "id": cid, "name": e.get("campaign") or "", "game": e.get("game") or "", "game_id": "",
+                "game_image": e.get("game_image") or "", "starts_at": e.get("campaign_starts_at") or "",
+                "ends_at": e["campaign_ends_at"], "connected": True, "link_url": "", "allowed": None, "drops": [],
+                "watching": "", "wanted": False, "anywhere": False, "added": False, "priority": 0, "cares": False,
+                "upcoming": False})
+            c["drops"].append({"id": e.get("key") or "", "name": e.get("reward") or "", "required": 0, "subs": 0,
+                               "current": 0, "claimed": True, "instance_id": "",
+                               "benefits": [{"id": "", "name": e.get("reward") or "", "image": e.get("image") or ""}]})
+        return dict(snapshot, campaigns=list(snapshot.get("campaigns") or []) + list(gone.values())) if gone else snapshot
 
     def _twitch_points(self, account, channel, balance, reason, event):
         self.add_points(account, channel, balance, reason, event)
@@ -471,7 +586,7 @@ class TwitchMixin:
                 self.config.save()
         for a in reached:
             text = f"You have {balance:,} points on {channel}: enough for {a.get('title') or 'a reward'} ({int(a.get('cost') or 0):,})."
-            self._log(f"🔔 {text}", "Twitch points", channel, platform="twitch")
+            self._log(f"{text}", "Twitch points", channel, platform="twitch")
             try:
                 self._notify("Enough points", text, "points_goal", "twitch")
             except Exception:

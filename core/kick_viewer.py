@@ -31,6 +31,16 @@ class ViewerError(Exception):
     """The viewer connection could not be opened or broke."""
 
 
+def can_watch(account_id):
+    """Raises ViewerError when Kick doesn't let this account watch. Doesn't connect: the newest viewer wins,
+    so that would take the stream away from the account's own player."""
+    viewer = KickViewer(account_id, 0)
+    try:
+        viewer._ask_token()
+    finally:
+        viewer.close()
+
+
 class KickViewer:
     """One account's viewer connection to one channel."""
 
@@ -47,7 +57,8 @@ class KickViewer:
     def connected(self):
         return self._socket is not None and not getattr(self._socket, "closed", False)
 
-    def open(self):
+    def _ask_token(self):
+        """Kick's permission to watch, for one connection."""
         token, cookie_header = _account_session(self.account_id)
         if not token:
             raise ViewerError("this account has no saved Kick login")
@@ -69,6 +80,10 @@ class KickViewer:
                 viewer_token = None
         if not viewer_token:
             raise ViewerError(f"Kick's viewer service answered {answer.status_code}")
+        return viewer_token
+
+    def open(self):
+        viewer_token = self._ask_token()
         try:
             self._socket = self._session.ws_connect(CONNECT_URL.format(viewer_token), timeout=15)
         except Exception as error:
