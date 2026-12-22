@@ -21,7 +21,7 @@ public sealed class AppState : INotifyPropertyChanged
 
     /// <summary>Rows being watched right now (drops and reward case streams), for the "Now watching" cards.</summary>
     public ObservableCollection<DropItem> ActiveStreams { get; } = [];
-    // ---- Twitch on the Main menu and Browse drops ----
+    // ---- Twitch on the Dashboard and Browse drops ----
     public ObservableCollection<TwitchDropRow> TwitchDropRows { get; } = [];
     private bool _hasTwitchDropRows;
     public bool HasTwitchDropRows { get => _hasTwitchDropRows; private set => SetField(ref _hasTwitchDropRows, value); }
@@ -29,7 +29,7 @@ public sealed class AppState : INotifyPropertyChanged
     public string TwitchWaitingText { get => _twitchWaitingText; private set => SetField(ref _twitchWaitingText, value); }
     private bool _hasTwitchWaiting;
     public bool HasTwitchWaiting { get => _hasTwitchWaiting; private set => SetField(ref _hasTwitchWaiting, value); }
-    // The Main menu as on the Docker page: one card per stream being watched, today's numbers, and two queues.
+    // The Dashboard as on the Docker page: one card per stream being watched, today's numbers, and two queues.
     public ObservableCollection<NowCard> NowCards { get; } = [];
     /// <summary>The Kick queue; reward cases have their own row under it.</summary>
     public ObservableCollection<DropItem> QueueDrops { get; } = [];
@@ -738,7 +738,7 @@ public sealed class AppState : INotifyPropertyChanged
     private static bool ReadBool(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
 
-    /// <summary>The Main menu's Twitch parts, as on the Docker page: the status line, the "Now watching" cards,
+    /// <summary>The Dashboard's Twitch parts, as on the Docker page: the status line, the "Now watching" cards,
     /// the "Earning points now" strip and the Twitch queue column (Add link channels, campaigns in order,
     /// campaigns that need a linked account). Rows only change where something changed.</summary>
     private void RebuildTwitchHome()
@@ -941,7 +941,7 @@ public sealed class AppState : INotifyPropertyChanged
 
     public void RebuildTwitch() => RebuildTwitchHome();
 
-    /// <summary>The top of the Main menu: the button, a card per stream (Kick first, then Twitch), and the reward cases row.</summary>
+    /// <summary>The top of the Dashboard: the button, a card per stream (Kick first, then Twitch), and the reward cases row.</summary>
     private void RebuildNow()
     {
         var casesOn = FarmRewardCases && AutoClaimRewards;

@@ -20,7 +20,7 @@
 <body>
   <aside class="nav">
     <div class="brand"><svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#0b0e0f"/><path d="M256 70 L365.3 239.6 A130 130 0 1 1 146.7 239.6 Z" fill="#ffb020" stroke="#ffb020" stroke-width="20" stroke-linejoin="round"/><path d="M228 258 L228 362 L318 310 Z" fill="#0b0e0f" stroke="#0b0e0f" stroke-width="18" stroke-linejoin="round"/></svg> StreamDrop Miner</div>
-    <button class="nav-item active" data-page="main"><span class="full">Main menu</span><span class="short">Queue</span></button>
+    <button class="nav-item active" data-page="main"><span class="full">Dashboard</span><span class="short">Dashboard</span></button>
     <button class="nav-item" data-page="drops"><span class="full">Browse drops</span><span class="short">Drops</span></button>
     <button class="nav-item" data-page="following"><span class="full">Following</span><span class="short">Following</span></button>
     <button class="nav-item" data-page="points"><span class="full">Twitch Points</span><span class="short">Points</span></button>
@@ -36,10 +36,10 @@
 
   <main>
     <div class="banner hidden" id="update-banner" role="status"></div>
-    <!-- Main menu -->
+    <!-- Dashboard -->
     <section class="page" id="page-main">
       <header class="page-head main-head">
-        <h1>Main menu</h1>
+        <h1>Dashboard</h1>
         <div class="row">
           <button class="icon-button" id="sync" title="Refresh Kick and Twitch" aria-label="Refresh Kick and Twitch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6M20 4v7h-7"/></svg></button>
           <button id="add-link-open">Add link</button>
@@ -431,7 +431,7 @@
         </div>
         <label class="set-row switch"><span class="set-label">Start the queue when the app starts</span><input type="checkbox" data-setting="auto_start"></label>
         <label class="set-row switch"><span class="set-label">Watch with every account at once</span><input type="checkbox" data-setting="parallel_accounts"></label>
-        <div class="set-row"><div class="set-label">Order of the drops</div><button data-go="main">Main menu</button></div>
+        <div class="set-row"><div class="set-label">Order of the drops</div><button data-go="main">Dashboard</button></div>
         <div class="set-row"><div class="set-label">Finished drops</div><button id="delete-finished">Delete</button></div>
 
         <h3>Reward cases</h3>
@@ -491,7 +491,7 @@
           <div class="set-add"><input id="twitch-game-input" list="auto-game-list" placeholder="Rust"><button id="twitch-game-add">Add</button></div>
         </div>
         <div class="chips" id="twitch-games"></div>
-        <div class="set-row"><div class="set-label">Order of the drops</div><button data-go="main">Main menu</button></div>
+        <div class="set-row"><div class="set-label">Order of the drops</div><button data-go="main">Dashboard</button></div>
 
         <h3>Channel points</h3>
         <label class="set-row switch" data-more="Every Twitch account collects points on all channels it follows. Twitch counts watch time on two channels per account at a time; everything else works on all of them.">

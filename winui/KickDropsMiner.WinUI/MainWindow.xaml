@@ -52,7 +52,7 @@
             SelectionChanged="NavView_SelectionChanged">
             <NavigationView.MenuItems>
                 <NavigationViewItem
-                    Content="Main Menu"
+                    Content="Dashboard"
                     IsSelected="True"
                     Tag="main">
                     <NavigationViewItem.Icon>

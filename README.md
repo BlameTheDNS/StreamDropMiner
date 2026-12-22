@@ -21,7 +21,7 @@
 
 <table>
 <tr>
-<td width="58%"><img src="docs/images/docker-main.png" alt="Main menu with two streams being watched" /></td>
+<td width="58%"><img src="docs/images/docker-main.png" alt="Dashboard with two streams being watched" /></td>
 <td>
 
 ### Watches for you

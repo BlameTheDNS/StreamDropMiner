@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Media;
 
 namespace KickDropsMiner_WinUI.Models;
 
-/// <summary>A stream on the Main menu: what one watch slot of Kick or Twitch is doing now.</summary>
+/// <summary>A stream on the Dashboard: what one watch slot of Kick or Twitch is doing now.</summary>
 public sealed record NowInfo
 {
     public string Site { get; init; } = "kick";

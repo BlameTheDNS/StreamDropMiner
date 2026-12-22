@@ -254,7 +254,7 @@ function twitchSearching() {
   return twitchDrops.filter((a) => a.searching && !busy.has(a.login)).map((a) => a.login);
 }
 
-// ---- Main menu ---------------------------------------------------------------
+// ---- Dashboard ---------------------------------------------------------------
 
 const twitchDropsOn = () => (state.twitch_accounts || []).length > 0 && !state.settings?.twitch_drops_paused && state.settings?.twitch_drops_mode !== "off";
 const casesOn = () => !!(state.settings?.farm_reward_cases && state.settings?.auto_claim_rewards);
@@ -869,7 +869,7 @@ function renderTwitchCampaigns() {
   for (const account of shown) for (const c of account.campaigns || []) list.push([c, shown.length > 1 ? account.login : ""]);
   $("twitch-drops-note").textContent = !signedIn
     ? "Add a Twitch account on the Accounts page to see its drops."
-    : "Farmed and claimed by themselves. Put first moves a campaign to the front; the full order is on the Main menu.";
+    : "Farmed and claimed by themselves. Put first moves a campaign to the front; the full order is on the Dashboard.";
   const now = Date.now();
   const upcoming = (c) => c.upcoming || Date.parse(c.starts_at) > now;
   const ended = (c) => Date.parse(c.ends_at) <= now;
@@ -920,7 +920,7 @@ function renderTwitchCampaigns() {
     : [h("p", { class: "empty muted" }, !signedIn ? "" : twitchRefreshing || (!synced && !errors.length) ? "Loading Twitch drops…" : errors.length ? "" : "No Twitch drop campaigns right now.")]));
 }
 
-// Main menu, Twitch column: the campaigns in the order they're farmed. The arrows set your own order;
+// Dashboard, Twitch column: the campaigns in the order they're farmed. The arrows set your own order;
 // campaigns you didn't ask for (only on channels you follow) fold away under "show".
 let showAllTwitch = false;
 

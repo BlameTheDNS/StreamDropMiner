@@ -464,7 +464,7 @@ class TwitchMixin:
                     pass
 
     def twitch_drops(self, payload=None):
-        """Every signed-in account's Twitch campaigns with progress, for Browse drops and the Main menu.
+        """Every signed-in account's Twitch campaigns with progress, for Browse drops and the Dashboard.
         {"refresh": true} checks Twitch again now; a twitch_drops event follows when that's done."""
         miners = dict(getattr(self, "_twitch_miners", {}) or {})
         refreshing = bool((payload or {}).get("refresh")) and bool(miners)

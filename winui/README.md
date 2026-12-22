@@ -5,7 +5,7 @@ This folder contains the native Windows UI migration.
 Current state:
 
 - `KickDropsMiner.WinUI` is a real WinUI 3 / Windows App SDK project.
-- The app has native pages for Main Menu, Browse Drops, Logging, and Accounts.
+- The app has native pages for Dashboard, Browse Drops, Logging, and Accounts.
 - It uses native WinUI controls for the main queue, campaign browser, logging, and account/settings UI.
 - `winui_bridge.py` runs as a long-lived JSON-lines bridge process.
 - `core/winui_service.py` owns queue start/stop/skip, persisted watch progress, campaign fetching, account add/remove, account cookie login, and runtime log events.

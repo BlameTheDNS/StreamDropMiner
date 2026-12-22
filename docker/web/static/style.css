@@ -354,7 +354,7 @@ tr.clickable:hover { background: var(--surface-2); }
 /* a problem worth reading, above a list */
 .notice.warn { border: 1px solid var(--danger); color: var(--danger); border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; font-size: 13px; }
 
-/* Main menu: Kick and Twitch queues side by side, each with its own order */
+/* Dashboard: Kick and Twitch queues side by side, each with its own order */
 .queues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .queues.single { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 1100px) { .queues { grid-template-columns: minmax(0, 1fr); } }
@@ -370,7 +370,7 @@ tr.clickable:hover { background: var(--surface-2); }
 .qmeta { font-size: 12px; color: var(--muted); margin-top: 1px; }
 .small-button { padding: 3px 10px; min-width: 0; font-size: 13px; }
 
-/* Main menu: today's numbers and what is watched now, three across */
+/* Dashboard: today's numbers and what is watched now, three across */
 .main-head { align-items: center; }
 .today, .now { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
 .today.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }

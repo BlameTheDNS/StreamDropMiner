@@ -89,7 +89,7 @@ def cares_about(campaign, settings):
 
 
 def wanted_campaigns(campaigns, settings, now=None):
-    """Campaigns to farm, most wanted first: your own order (the arrows on the Main menu), then campaigns you
+    """Campaigns to farm, most wanted first: your own order (the arrows on the Dashboard), then campaigns you
     added, then games on the auto-add list in that order, then ending soonest.
     Each comes with whether it may be watched on channels you don't follow."""
     games = [str(g).lower() for g in settings.get("auto_add_games") or []]
@@ -279,7 +279,7 @@ class TwitchMiner:
         self.campaigns = {}  # id -> parse_campaign dict with progress
         self.drop_target = None  # (Channel, campaign id) being watched for a drop
         self._extra = {}  # channel id -> Channel watched for drops but not followed
-        self._manual = {}  # channel login -> Channel added with Add link on the Main menu
+        self._manual = {}  # channel login -> Channel added with Add link on the Dashboard
         self.on_manual = on_manual  # (channel login, seconds watched): time on an Add link channel
         self._skip_until = {}  # channel id -> monotonic time: no drop progress there, leave it alone
         self._drop_watch = {"channel": "", "since": 0.0, "progress_at": 0.0}

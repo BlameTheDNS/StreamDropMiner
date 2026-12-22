@@ -1,4 +1,4 @@
-"""Skip on a Main menu card leaves only that card's channel."""
+"""Skip on a Dashboard card leaves only that card's channel."""
 import threading
 import unittest
 from types import SimpleNamespace
