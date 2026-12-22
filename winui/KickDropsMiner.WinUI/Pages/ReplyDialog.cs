@@ -26,6 +26,13 @@ public static class ReplyDialog
         var ready = new WrapPanel();
         var content = new StackPanel { Spacing = 12, MinWidth = 380 };
         content.Children.Add(new TextBlock { Text = Text(mention, "text"), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+        content.Children.Add(new Expander
+        {
+            Header = "Chat around it",
+            Content = ChatAround.Build(mention),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+        });
         var dialog = new ContentDialog
         {
             Title = $"{Text(mention, "who")} at {channel}",

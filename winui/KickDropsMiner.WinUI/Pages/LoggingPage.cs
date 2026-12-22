@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using KickDropsMiner_WinUI.Models;
 using KickDropsMiner_WinUI.Services;
 using Microsoft.UI;
@@ -15,6 +16,7 @@ public sealed class LoggingPage : Page
     private readonly ListView _logList = new();
     private readonly SelectorBar _platformBar = new();
     private string _platform = "";  // "", "kick" or "twitch"
+    private readonly Dictionary<string, JsonElement> _around = [];  // mentions with their chat open; the list is rebuilt for every new line
     private readonly TextBlock _status = new()
     {
         Text = "Queue, creator switching, and progress history.",
@@ -133,17 +135,49 @@ public sealed class LoggingPage : Page
 
     private static string Line(LogEntry log) => $"[{log.Time:HH:mm:ss}] {log.Drop} | {log.Creator} | {log.Message}";
 
-    /// <summary>A chat mention, with Reply next to it.</summary>
+    /// <summary>A chat mention, with Reply next to it and the chat around it to open.</summary>
     private StackPanel MentionLine(LogEntry log)
     {
         var reply = new HyperlinkButton { Content = "Reply", Padding = new Thickness(6, 2, 6, 2) };
         reply.Click += async (_, _) => await ReplyDialog.ShowAsync(XamlRoot, log.Mention);
-        return new StackPanel
+        var show = new HyperlinkButton { Padding = new Thickness(6, 2, 6, 2) };
+        var line = new StackPanel
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Children = { new TextBlock { Text = Line(log), VerticalAlignment = VerticalAlignment.Center }, reply },
+            Children =
+            {
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { new TextBlock { Text = Line(log), VerticalAlignment = VerticalAlignment.Center }, reply, show },
+                },
+            },
         };
+        void Update()
+        {
+            while (line.Children.Count > 1)
+            {
+                line.Children.RemoveAt(1);
+            }
+            var open = _around.TryGetValue(log.Mention, out var mention);
+            if (open)
+            {
+                line.Children.Add(ChatAround.Build(mention));
+            }
+            show.Content = open ? "Hide chat" : "Show chat";
+        }
+        show.Click += async (_, _) =>
+        {
+            if (!_around.Remove(log.Mention)
+                && await AppServices.Bridge.SendCommandAsync("twitch_mention", new { id = log.Mention }) is { } data
+                && data.TryGetProperty("mention", out var mention))
+            {
+                _around[log.Mention] = mention.Clone();
+            }
+            DispatcherQueue.TryEnqueue(Update);
+        };
+        Update();
+        return line;
     }
 
     private void Logs_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)

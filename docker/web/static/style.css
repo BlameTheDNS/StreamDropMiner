@@ -532,3 +532,10 @@ tr.clickable:hover { background: var(--surface-2); }
 .check-icon.bad { color: #fff; background: #c93a3a; border-radius: 50%; font-size: 13px; }
 .check-problem { margin-top: 4px; padding: 8px 10px; border-radius: 6px; font-size: 13px; background: color-mix(in srgb, #c93a3a 14%, transparent); }
 .login-check .row-buttons { justify-content: flex-end; margin: 14px 0 0; }
+
+/* chat before and after a mention, in the log and the reply box */
+.around { margin: 4px 0 8px; padding: 6px 10px; border-left: 2px solid var(--border); white-space: normal; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; }
+.around time { color: var(--muted); margin-right: 6px; }
+.around b { font-weight: 600; margin-right: 6px; }
+.around .own { font-weight: 600; }
+#reply-around summary { cursor: pointer; color: var(--muted); font-size: 13px; }

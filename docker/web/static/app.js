@@ -1245,7 +1245,8 @@ function addLog(log) {
   const site = log.platform === "twitch" ? h("span", { class: "twitch-chip log-site" }, "Twitch")
     : log.platform === "kick" ? h("span", { class: "kick-chip log-site" }, "Kick") : null;
   const line = h("div", { "data-platform": log.platform || "" }, `[${log.time || ""}] `, site, log.message,
-    log.mention ? h("button", { class: "link", onclick: () => openReply(log.mention) }, "Reply") : null);
+    log.mention ? h("button", { class: "link", onclick: () => openReply(log.mention) }, "Reply") : null,
+    log.mention ? h("button", { class: "link", "aria-expanded": "false", onclick: (e) => toggleAround(e.currentTarget, log.mention) }, "Show chat") : null);
   line.hidden = !!logTab && log.platform !== logTab;
   box.append(line);
   while (box.childNodes.length > 2000) box.firstChild.remove();
@@ -2338,6 +2339,26 @@ $("favourite-input").addEventListener("keydown", (e) => { if (e.key === "Enter")
 
 // ---- replying to a chat mention -------------------------------------------------------
 
+// The chat just before and after a mention, with the mention itself in between.
+function chatAround(m) {
+  const row = (line, own) => h("div", { class: own ? "own" : "" },
+    h("time", {}, new Date(line.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })), h("b", {}, line.who), line.text);
+  const before = m.before || [], after = m.after || [];
+  return h("div", { class: "around" }, ...before.map((line) => row(line)), row(m, true), ...after.map((line) => row(line)),
+    before.length + after.length ? null : h("div", { class: "muted" }, "No other chat kept for this one."));
+}
+async function toggleAround(button, id) {
+  const open = button.nextElementSibling;
+  if (open) open.remove();
+  else {
+    const result = await command("twitch_mention", { id });
+    if (!result.ok || button.nextElementSibling) return;
+    button.after(chatAround(result.mention));
+  }
+  button.textContent = open ? "Show chat" : "Hide chat";
+  button.setAttribute("aria-expanded", open ? "false" : "true");
+}
+
 let replyTo = "";
 async function openReply(id) {
   const result = await command("twitch_mention", { id });
@@ -2346,6 +2367,8 @@ async function openReply(id) {
   replyTo = id;
   $("reply-title").textContent = `${m.who} at ${m.channel}`;
   $("reply-message").textContent = m.text;
+  $("reply-around").open = false;
+  $("reply-around").replaceChildren($("reply-around").firstElementChild, chatAround(m));
   $("reply-text").value = "";
   $("reply-send").disabled = false;
   $("reply-ready").replaceChildren(...(result.can_send ? result.replies : []).map((text) =>
