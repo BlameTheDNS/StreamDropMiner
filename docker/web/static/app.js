@@ -2359,7 +2359,8 @@ $("favourite-input").addEventListener("keydown", (e) => { if (e.key === "Enter")
 // ---- following ---------------------------------------------------------------------------
 
 // Kick and Twitch side by side: what the server gave, and the ticked channels of each.
-const following = { site: "kick", show: "", account: {}, data: {}, picked: { kick: new Set(), twitch: new Set() } };
+const following = { site: "kick", show: "", account: {}, data: {}, picked: { kick: new Set(), twitch: new Set() },
+  open: [], opened: false };  // Kick channels to follow on kick.com yourself
 const siteName = (site) => (site === "twitch" ? "Twitch" : "Kick");
 const channels = (n) => `${n} channel${n === 1 ? "" : "s"}`;
 
@@ -2432,7 +2433,27 @@ function renderFollowing() {
         c.points != null ? `${Number(c.points).toLocaleString()} points` : "", c.favourite ? "Favourite" : ""].filter(Boolean).join(" · "))),
     h("button", { class: "link", "aria-label": `Unfollow ${c.name}`, onclick: () => unfollow([c.slug]) }, "Unfollow"))));
   renderFollowingJob();
+  renderToOpen();
 }
+// Kick only takes a follow from its own site: a button per channel, gone once you follow it.
+function renderToOpen() {
+  const known = new Set((following.data.kick?.channels || []).map((c) => c.slug));
+  following.open = following.open.filter((slug) => !known.has(slug));
+  const show = following.site === "kick" && following.open.length > 0;
+  $("fw-open").classList.toggle("hidden", !show);
+  if (show) $("fw-open").replaceChildren(
+    h("div", { class: "fw-job-head" }, h("b", {}, `Press Follow on Kick for ${following.open.length === 1 ? "this channel" : "these channels"}`),
+      h("button", { class: "link", onclick: () => { following.open = []; renderToOpen(); } }, "Close")),
+    h("div", { class: "note" }, "Kick only allows following on its own site."),
+    ...following.open.map((slug) => h("div", { class: "fw-open-row" }, h("span", {}, slug),
+      h("a", { class: "btn", href: `https://kick.com/${encodeURIComponent(slug)}`, target: "_blank", rel: "noopener", onclick: () => { following.opened = true; } }, "Open on Kick"))));
+}
+// back from Kick: see which ones you follow now
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !following.opened || !following.open.length) return;
+  following.opened = false;
+  loadFollowing("kick", true);
+});
 function renderPicked(rows = shownFollowing()) {
   const picked = following.picked[following.site], ticked = rows.filter((c) => picked.has(c.slug)).length;
   $("fw-all").checked = rows.length > 0 && ticked === rows.length;
@@ -2468,6 +2489,7 @@ async function changeFollowing(payload) {
   const result = await command("following_change", { site, account: following.account[site] || "", ...payload });
   $("fw-problem").textContent = result.problem || "";
   $("fw-problem").classList.toggle("hidden", !result.problem);
+  if (result.open) { following.open = [...new Set([...following.open, ...result.open])]; renderToOpen(); return true; }
   if (result.started) {
     // a quick one can already be further, or done, by the time this answer is here
     const job = following.data[site].job;
@@ -2482,7 +2504,8 @@ async function unfollow(slugs) {
   const own = following.data[site].channels.filter((c) => now.includes(c.slug)), favourites = own.filter((c) => c.favourite).length;
   const what = now.length === 1 ? own[0]?.name || now[0] : channels(now.length);
   const extra = [slugs.length > max ? `That's the most per go; the other ${slugs.length - max} stay selected.` : "",
-    favourites ? (now.length === 1 ? "It's one of your favourites." : `${favourites} of them ${favourites === 1 ? "is a favourite" : "are favourites"}.`) : ""].filter(Boolean).join(" ");
+    favourites ? (now.length === 1 ? "It's one of your favourites." : `${favourites} of them ${favourites === 1 ? "is a favourite" : "are favourites"}.`) : "",
+    site === "kick" ? "Following again has to be done on Kick itself." : ""].filter(Boolean).join(" ");
   if (!confirm(`Unfollow ${what} on ${siteName(site)}?${extra ? ` ${extra}` : ""}`)) return;
   if (await changeFollowing({ follow: false, channels: now })) { now.forEach((slug) => following.picked[site].delete(slug)); renderFollowing(); }
 }

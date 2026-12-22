@@ -47,6 +47,18 @@
 
         <StackPanel Grid.Row="3" Spacing="8">
             <InfoBar x:Name="ProblemBar" IsOpen="False" Severity="Warning" />
+            <Border x:Name="OpenBox" Padding="16,10,16,12" Visibility="Collapsed" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                <StackPanel Spacing="6">
+                    <Grid>
+                        <TextBlock x:Name="OpenTitle" VerticalAlignment="Center" FontWeight="SemiBold" />
+                        <HyperlinkButton HorizontalAlignment="Right" Click="CloseOpen_Click" Content="Close" />
+                    </Grid>
+                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Kick only allows following on its own site." />
+                    <ScrollViewer MaxHeight="180">
+                        <StackPanel x:Name="OpenRows" Padding="0,0,16,0" Spacing="6" />
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
             <InfoBar x:Name="JobBar" Closed="JobBar_Closed" IsOpen="False">
                 <InfoBar.ActionButton>
                     <Button x:Name="StopButton" Click="Stop_Click" Content="Stop" />

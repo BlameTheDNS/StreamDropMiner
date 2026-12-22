@@ -25,13 +25,26 @@ public sealed partial class FollowingPage : Page
     private static string _site = "kick";
     private readonly Dictionary<string, SiteData> _data = new() { ["kick"] = new(), ["twitch"] = new() };
     private bool _filling;
+    private static List<string> _toOpen = [];  // Kick channels to follow on kick.com yourself
+    private bool _opened;
 
     public FollowingPage()
     {
         InitializeComponent();
         DropEntry.DarkTheme = ActualTheme == ElementTheme.Dark;
         AppServices.State.PageEvent += State_PageEvent;
-        Unloaded += (_, _) => AppServices.State.PageEvent -= State_PageEvent;
+        if (App.MainWindow is { } window)
+        {
+            window.Activated += Window_Activated;
+        }
+        Unloaded += (_, _) =>
+        {
+            AppServices.State.PageEvent -= State_PageEvent;
+            if (App.MainWindow is { } main)
+            {
+                main.Activated -= Window_Activated;
+            }
+        };
         SiteBar.SelectedItem = SiteBar.Items.First(i => (string)i.Tag == _site);
         Render();
         _ = LoadAsync("kick");
@@ -149,6 +162,46 @@ public sealed partial class FollowingPage : Page
             : Now.Channels.Count > 0 ? "Nothing here with this filter." : $"This account doesn't follow anyone on {SiteName(_site)}.";
         RenderPicked();
         RenderJob();
+        RenderToOpen();
+    }
+
+    // Kick only takes a follow from its own site: a button per channel, gone once you follow it.
+    private void RenderToOpen()
+    {
+        _toOpen = _toOpen.Where(slug => _data["kick"].Channels.All(c => c.Slug != slug)).ToList();
+        OpenBox.Visibility = _site == "kick" && _toOpen.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        OpenTitle.Text = $"Press Follow on Kick for {(_toOpen.Count == 1 ? "this channel" : "these channels")}";
+        OpenRows.Children.Clear();
+        foreach (var slug in _toOpen)
+        {
+            var button = new Button { Content = "Open on Kick", HorizontalAlignment = HorizontalAlignment.Right };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"Open {slug} on Kick");
+            button.Click += async (_, _) =>
+            {
+                _opened = true;
+                await Windows.System.Launcher.LaunchUriAsync(new Uri($"https://kick.com/{Uri.EscapeDataString(slug)}"));
+            };
+            var row = new Grid();
+            row.Children.Add(new TextBlock { Text = slug, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(button);
+            OpenRows.Children.Add(row);
+        }
+    }
+
+    // back from Kick: see which ones you follow now
+    private void Window_Activated(object sender, WindowActivatedEventArgs args)
+    {
+        if (_opened && _toOpen.Count > 0 && args.WindowActivationState != WindowActivationState.Deactivated)
+        {
+            _opened = false;
+            _ = LoadAsync("kick", refresh: true);
+        }
+    }
+
+    private void CloseOpen_Click(object sender, RoutedEventArgs e)
+    {
+        _toOpen = [];
+        RenderToOpen();
     }
 
     private void RenderPicked()
@@ -290,6 +343,7 @@ public sealed partial class FollowingPage : Page
         {
             all.Count > now.Count ? $"That's the most per go; the other {all.Count - now.Count} stay selected." : "",
             favourites == 0 ? "" : now.Count == 1 ? "It's one of your favourites." : $"{favourites} of them {(favourites == 1 ? "is a favourite" : "are favourites")}.",
+            site == "kick" ? "Following again has to be done on Kick itself." : "",
         };
         var dialog = new ContentDialog
         {
@@ -314,6 +368,12 @@ public sealed partial class FollowingPage : Page
         var problem = result is { } answer ? Str(answer, "problem") + Str(answer, "error") : "The app didn't answer. Try again.";
         ProblemBar.Message = problem;
         ProblemBar.IsOpen = problem.Length > 0;
+        if (result is { } left && left.TryGetProperty("open", out var open) && open.ValueKind == JsonValueKind.Array)
+        {
+            _toOpen = _toOpen.Union(open.EnumerateArray().Select(s => s.GetString() ?? "")).Where(s => s.Length > 0).ToList();
+            RenderToOpen();
+            return true;
+        }
         if (result is not { } data || !Bool(data, "started"))
         {
             return false;

@@ -566,3 +566,7 @@ tr.clickable:hover { background: var(--surface-2); }
 .fw-who a:hover { text-decoration: underline; }
 .fw-live { color: var(--danger); font-size: 12px; font-weight: 600; margin-left: 8px; }
 .fw-list .empty { padding: 16px; margin: 0; }
+.fw-open-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0 0; }
+.fw-open-row span { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.fw-open-row a { flex: none; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 6px 14px; text-decoration: none; }
+.fw-open-row a:hover { background: var(--surface-2); }

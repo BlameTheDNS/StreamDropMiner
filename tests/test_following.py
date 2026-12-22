@@ -90,22 +90,29 @@ class FollowingTests(unittest.TestCase):
         self.assertEqual([("DELETE", "a/follow"), ("DELETE", "b/follow"), ("DELETE", "c/follow")], calls)
         self.assertEqual((2, ["b"], "", True), (job["done"], [x["channel"] for x in job["failed"]], job["stopped"], job["finished"]))
 
+    def test_following_on_kick_is_left_to_you(self):
+        calls = self.kick(lambda *_: (200, None))
+        self.app._following_lists = {("kick", "k1"): (0, [{"slug": "a"}])}
+        answer = self.app.following_change({"site": "kick", "account": "k1", "follow": True, "text": "a kick.com/B c"})
+        self.assertEqual((False, ["b", "c"]), (answer["started"], answer["open"]))
+        self.assertEqual([], calls)
+
     def test_stops_when_kick_refuses(self):
         calls = self.kick(lambda *_: (429, None))
-        job = self.app.run({"site": "kick", "account": "k1", "follow": True, "text": "a b c"})
-        self.assertEqual([("POST", "a/follow")], calls)
-        self.assertIn("doesn't allow more", job["stopped"])
+        job = self.app.run({"site": "kick", "account": "k1", "follow": False, "text": "a b c"})
+        self.assertEqual([("DELETE", "a/follow")], calls)
+        self.assertIn("(429)", job["stopped"])
 
     def test_stops_after_three_failures_in_a_row(self):
         calls = self.kick(lambda *_: (500, None))
-        self.assertIn("in a row", self.app.run({"site": "kick", "account": "k1", "follow": True, "text": "a b c d e"})["stopped"])
+        self.assertIn("in a row", self.app.run({"site": "kick", "account": "k1", "follow": False, "text": "a b c d e"})["stopped"])
         self.assertEqual(3, len(calls))
 
     def test_stop_button(self):
         self.kick(lambda *_: (200, None))
         with mock.patch.object(f, "PAUSE_SECONDS", (30, 30)):
-            self.app.following_change({"site": "kick", "account": "k1", "follow": True, "text": "a b"})
-            self.assertIn("still busy", self.app.following_change({"site": "kick", "account": "k1", "follow": True, "text": "c"})["problem"])
+            self.app.following_change({"site": "kick", "account": "k1", "follow": False, "text": "a b"})
+            self.assertIn("still busy", self.app.following_change({"site": "kick", "account": "k1", "follow": False, "text": "c"})["problem"])
             self.app.following_stop({"site": "kick"})
             for thread in threading.enumerate():
                 if thread.name.startswith("following-"):

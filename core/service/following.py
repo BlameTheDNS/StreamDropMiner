@@ -83,15 +83,15 @@ def kick_last_live(slug):
     return max((_iso(v.get("created_at")) for v in videos if isinstance(v, dict)), default="")
 
 
-def kick_set_follow(account_id, slug, follow):
-    status, _ = api.kick_api_request(KICK_FOLLOW.format(urllib.parse.quote(slug)), "POST" if follow else "DELETE",
-                                     account_id=account_id, auth=True)
+def kick_unfollow(account_id, slug):
+    """Following has no counterpart here: Kick wants that done in the browser, so the page links there instead."""
+    status, _ = api.kick_api_request(KICK_FOLLOW.format(urllib.parse.quote(slug)), "DELETE", account_id=account_id, auth=True)
     if status in (200, 201, 202, 204):
         return
     if status == 401:
         raise Refused("Kick wants you to sign in again, on the Accounts page.")
     if status in (403, 429):
-        raise Refused("Kick doesn't allow more of this right now. Try again later.")
+        raise Refused(f"Kick doesn't accept this from the app right now ({status}). Do it on kick.com, or try again later.")
     if status == 404:
         raise NotDone("this channel doesn't exist on Kick")
     raise NotDone(f"Kick answered {status}" if status else "Kick gave no answer")
@@ -205,7 +205,8 @@ class FollowingMixin:
         return {k: v for k, v in job.items() if k != "stop"} if job else None
 
     def following_change(self, payload=None):
-        """{site, account, follow, channels: [name] or text}: start doing them one by one in the background."""
+        """{site, account, follow, channels: [name] or text}: start doing them one by one in the background.
+        Following on Kick isn't done here: "open" in the answer are the channels to follow on kick.com."""
         payload = payload or {}
         site, follow = payload.get("site"), bool(payload.get("follow"))
         if site not in SITES or str(payload.get("account") or "") not in [a["id"] for a in self._following_accounts(site)]:
@@ -226,6 +227,8 @@ class FollowingMixin:
             return {"ok": True, "started": False, "problem": "Type a channel name or paste a link first."}
         if len(names) > MAX_CHANGES:
             return {"ok": True, "started": False, "problem": f"At most {MAX_CHANGES} channels per go, this is {len(names)}."}
+        if site == "kick" and follow:
+            return {"ok": True, "started": False, "open": names}  # you press Follow on Kick itself
         with self._lock:
             jobs = self.__dict__.setdefault("_following_jobs", {})
             if jobs.get(site) and not jobs[site]["finished"]:
@@ -286,7 +289,7 @@ class FollowingMixin:
     def _following_changer(self, site, account, names, follow):
         """change(name) for this account; raises NotDone or Refused."""
         if site == "kick":
-            return lambda name: kick_set_follow(account, name, follow)
+            return lambda name: kick_unfollow(account, name)
         call = self._following_twitch(account)
         found = call("channel_details", names)
 
