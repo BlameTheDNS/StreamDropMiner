@@ -149,6 +149,8 @@ class WinUIBackend(
             "twitch_remove_account": self.twitch_remove_account,
             "twitch_rename_account": self.twitch_rename_account,
             "twitch_rewards": self.twitch_rewards,
+            "twitch_mention": self.twitch_mention,
+            "twitch_reply": self.twitch_reply,
             "twitch_reward_alert": self.twitch_reward_alert,
             "remove_twitch_link": self.remove_twitch_link,
             "shutdown": self.shutdown,
@@ -193,6 +195,7 @@ class WinUIBackend(
                     "notify_events": notify.routes(self.config),
                     "notify_event_names": notify.EVENTS,
                     "auto_add_games": list(getattr(self.config, "auto_add_games", []) or []),
+                    "twitch_replies": list(getattr(self.config, "twitch_replies", []) or []),
                     "twitch_games": list(getattr(self.config, "twitch_games", []) or []),
                     "kick_drops": bool(getattr(self.config, "kick_drops", True)),
                     "auto_add_account": getattr(self.config, "auto_add_account", "") or "",
@@ -285,6 +288,9 @@ class WinUIBackend(
             if isinstance(payload.get("twitch_favourites"), list):
                 from core.config import _logins
                 self.config.twitch_favourites = _logins(payload["twitch_favourites"])
+            if isinstance(payload.get("twitch_replies"), list):
+                from core.config import _replies
+                self.config.twitch_replies = _replies(payload["twitch_replies"])
             if isinstance(payload.get("twitch_bet"), dict):
                 from core.config import _bet
                 self.config.twitch_bet = _bet({**self.config.twitch_bet, **payload["twitch_bet"]})
@@ -373,7 +379,7 @@ class WinUIBackend(
         except Exception:
             pass
 
-    def _log(self, message, drop=None, creator=None, platform=None):
+    def _log(self, message, drop=None, creator=None, platform=None, mention=""):
         if platform is None:  # Twitch lines say so; a line about a drop or creator is Kick; the rest is general
             platform = "kick" if (drop or creator) else ""
         record = {
@@ -383,6 +389,8 @@ class WinUIBackend(
             "creator": creator or "",
             "platform": platform,
         }
+        if mention:
+            record["mention"] = mention  # the page puts Reply next to it
         self.emit({"type": "log", "log": record})
 
     def _log_item(self, item, message, creator_url=None):

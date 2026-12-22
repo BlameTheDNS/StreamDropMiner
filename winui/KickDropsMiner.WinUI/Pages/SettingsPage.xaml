@@ -176,9 +176,17 @@
                         <c:SettingRow Title="Keep watch streaks" Hint="Watches new streams first">
                             <ToggleSwitch x:Name="TwitchStreaksSwitch" Tag="twitch_watch_streaks" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />
                         </c:SettingRow>
-                        <c:SettingRow Title="Sit in chat of live channels" Hint="Never types">
+                        <c:SettingRow Title="Sit in chat of live channels" Hint="Only types when you reply">
                             <ToggleSwitch x:Name="TwitchChatSwitch" Tag="twitch_chat" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />
                         </c:SettingRow>
+                        <c:SettingRow Title="Ready-made replies"
+                                      More="When someone mentions you in a chat, click the notification to answer. A ready-made reply is filled in for you; nothing is sent until you press Send.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBox x:Name="ReplyBox" Width="232" MaxLength="200" PlaceholderText="Be right there!" KeyDown="Reply_KeyDown" />
+                                <Button Click="ReplyAdd_Click" Content="Add" />
+                            </StackPanel>
+                        </c:SettingRow>
+                        <c:WrapPanel x:Name="RepliesPanel" Margin="0,8" />
                         <c:SettingRow Title="Give to community goals" Hint="Spends your points"
                                       More="Some channels ask viewers to give points for a shared goal. This gives what the goal still needs, up to the channel's maximum per viewer, and that can be a lot of points.">
                             <ToggleSwitch x:Name="TwitchGoalsSwitch" Tag="twitch_community_goals" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />

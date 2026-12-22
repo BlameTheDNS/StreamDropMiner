@@ -471,7 +471,12 @@
         <label class="set-row switch"><span class="set-label">Claim bonus chests and moments</span><input type="checkbox" data-setting="twitch_bonus_chests"></label>
         <label class="set-row switch"><span class="set-label">Follow raids</span><input type="checkbox" data-setting="twitch_follow_raids"></label>
         <label class="set-row switch"><span class="set-label">Keep watch streaks<small>Watches new streams first</small></span><input type="checkbox" data-setting="twitch_watch_streaks"></label>
-        <label class="set-row switch"><span class="set-label">Sit in chat of live channels<small>Never types</small></span><input type="checkbox" data-setting="twitch_chat"></label>
+        <label class="set-row switch"><span class="set-label">Sit in chat of live channels<small>Only types when you reply</small></span><input type="checkbox" data-setting="twitch_chat"></label>
+        <div class="set-row" data-more="When someone mentions you in a chat, tap the notification to answer. A ready-made reply is filled in for you; nothing is sent until you press Send.">
+          <div class="set-label"><label for="reply-add-input">Ready-made replies</label></div>
+          <div class="set-add"><input id="reply-add-input" maxlength="200" placeholder="Be right there!"><button id="reply-add">Add</button></div>
+        </div>
+        <div class="chips" id="replies"></div>
         <label class="set-row switch" data-more="Some channels ask viewers to give points for a shared goal. This gives what the goal still needs, up to the channel's maximum per viewer, and that can be a lot of points."><span class="set-label">Give to community goals<small>Spends your points</small></span><input type="checkbox" data-setting="twitch_community_goals"></label>
         <div class="set-row"><div class="set-label">Predictions</div><button data-go="points/predictions">Open</button></div>
       </div>
@@ -568,6 +573,16 @@
       <div class="check-list" id="login-check-list"></div>
       <div class="row-buttons"><button id="login-check-again">Check again</button><button class="primary" id="login-check-close">Close</button></div>
     </div>
+  </div>
+  <div class="modal-back hidden" id="reply">
+    <form class="modal reply" id="reply-form" role="dialog" aria-modal="true" aria-labelledby="reply-title">
+      <h2 id="reply-title"></h2>
+      <blockquote id="reply-message"></blockquote>
+      <div class="chips" id="reply-ready"></div>
+      <div class="form-inline" id="reply-send-row"><input id="reply-text" maxlength="400" placeholder="Type your own reply" aria-label="Your reply" autocomplete="off"><button class="primary" id="reply-send">Send</button></div>
+      <div class="reply-note" id="reply-note" aria-live="polite"></div>
+      <div class="row-buttons"><button type="button" id="reply-sign-in">Sign in to Twitch</button><a class="button" id="reply-chat" target="_blank" rel="noopener">Open chat</a><button type="button" id="reply-close">Close</button></div>
+    </form>
   </div>
   <div class="toasts" id="toasts"></div>
   <script src="app.js"></script>

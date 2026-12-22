@@ -19,14 +19,17 @@ self.addEventListener("push", (event) => {
   }));
 });
 
-// A tap on a notification opens the app (or brings it to the front), or the Twitch channel it is about.
+// A tap on a notification opens the app (or brings it to the front), or its reply box for a chat mention.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = new URL((event.notification.data && event.notification.data.url) || "./", self.registration.scope).href;
-  if (!url.startsWith(self.registration.scope)) { event.waitUntil(self.clients.openWindow(url)); return; }
+  const mention = (/#mention\/(\w+)/.exec(url) || [])[1];
   event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
     for (const client of open) {
-      if (client.url.startsWith(self.registration.scope) && "focus" in client) return client.focus();
+      if (client.url.startsWith(self.registration.scope) && "focus" in client) {
+        if (mention) client.postMessage({ mention });
+        return client.focus();
+      }
     }
     return self.clients.openWindow(url);
   }));

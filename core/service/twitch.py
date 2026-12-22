@@ -70,17 +70,53 @@ class TwitchMixin:
         self._twitch_sync_miners()
         threading.Thread(target=self._twitch_alias_loop, name="twitch-alias", daemon=True).start()
 
-    def _twitch_mention(self, who, channel, text):
-        """Keep who mentioned you, so a restart doesn't lose it (the log starts empty)."""
+    def _twitch_mention(self, who, channel, text, account=""):
+        """Log who mentioned you and keep it, so a restart doesn't lose it (the log starts empty). Returns its id."""
+        entry = {"id": uuid.uuid4().hex, "at": time.time(), "who": who, "channel": channel, "text": text, "account": account}
         with self._lock:
-            kept = (self._twitch_mentions() + [{"at": time.time(), "who": who, "channel": channel, "text": text}])[-MENTIONS_KEPT:]
-            try:
-                os.makedirs(os.path.dirname(MENTIONS_FILE), exist_ok=True)
-                with open(MENTIONS_FILE + ".tmp", "w", encoding="utf-8") as handle:
-                    json.dump(kept, handle)
-                os.replace(MENTIONS_FILE + ".tmp", MENTIONS_FILE)
-            except OSError as exc:
-                debug_print(f"DEBUG: Saving a mention failed: {exc}")
+            self._twitch_save_mentions(self._twitch_mentions() + [entry])
+        self._log(f"{who} mentioned you at {channel}: {text}", "Twitch points", channel, platform="twitch", mention=entry["id"])
+        return entry["id"]
+
+    def _twitch_save_mentions(self, mentions):
+        try:
+            os.makedirs(os.path.dirname(MENTIONS_FILE), exist_ok=True)
+            with open(MENTIONS_FILE + ".tmp", "w", encoding="utf-8") as handle:
+                json.dump(mentions[-MENTIONS_KEPT:], handle)
+            os.replace(MENTIONS_FILE + ".tmp", MENTIONS_FILE)
+        except OSError as exc:
+            debug_print(f"DEBUG: Saving a mention failed: {exc}")
+
+    def _twitch_find_mention(self, payload):
+        wanted = str((payload or {}).get("id") or "")
+        return next((m for m in self._twitch_mentions() if wanted and m.get("id") == wanted), None)
+
+    def twitch_mention(self, payload):
+        """One mention for the reply box, with the ready-made replies and whether this sign-in may type in chat."""
+        found = self._twitch_find_mention(payload)
+        if not found:
+            return {"ok": False, "error": "That mention isn't kept any more."}
+        saved = TokenStore(found.get("account") or "-").load()
+        return {"ok": True, "mention": found, "can_send": tw.CHAT_SCOPE in (saved.get("scopes") or []),
+                "replies": list(getattr(self.config, "twitch_replies", []) or [])}
+
+    def twitch_reply(self, payload):
+        """Send the user's reply to a mention: {id, text}. "sent" says whether Twitch took it, "error" why not."""
+        found = self._twitch_find_mention(payload)
+        text = " ".join(str((payload or {}).get("text") or "").split())[:400]
+        if not found or not text:
+            return {"ok": True, "sent": False, "error": "Type a reply first." if found else "That mention isn't kept any more."}
+        miner = getattr(self, "_twitch_miners", {}).get(found.get("account"))
+        if not miner:
+            return {"ok": True, "sent": False, "error": "Twitch is off for this account."}
+        try:
+            miner.say(found["channel"], f"@{found['who']} {text}")
+        except tw.TwitchError as exc:
+            return {"ok": True, "sent": False, "error": str(exc)}
+        with self._lock:
+            self._twitch_save_mentions([{**m, "answer": text} if m.get("id") == found["id"] else m for m in self._twitch_mentions()])
+        self._log(f"You answered {found['who']} at {found['channel']}: {text}", "Twitch points", found["channel"], platform="twitch")
+        return {"ok": True, "sent": True}
 
     def _twitch_mentions(self):
         try:
@@ -96,7 +132,7 @@ class TwitchMixin:
             if time.time() - m["at"] < 7 * 86400:
                 when = datetime.fromtimestamp(m["at"])
                 self._log(f"{when.day} {when.strftime('%b %H:%M')}: {m.get('who')} mentioned you at {m.get('channel')}: {m.get('text')}",
-                          "Twitch points", m.get("channel"), platform="twitch")
+                          "Twitch points", m.get("channel"), platform="twitch", mention=m.get("id") or "")
 
     def _twitch_alias_loop(self):
         """An imported account that is really a signed-in one gets merged into it (once its balances are in)."""
@@ -182,6 +218,7 @@ class TwitchMixin:
         login = who["login"].lower()
         TokenStore(login).save({"access_token": token["access_token"], "refresh_token": token.get("refresh_token", ""),
                                 "device_id": device_id, "login": login, "user_id": who["user_id"],
+                                "scopes": who.get("scopes") or [],
                                 "subs_synced": bool((TokenStore(login).load() or {}).get("subs_synced"))})
         with self._lock:
             accounts = [a for a in self._twitch_accounts() if a.get("login") != login]
@@ -331,8 +368,9 @@ class TwitchMixin:
                 continue
             miner = TwitchMiner(
                 store, self._twitch_settings, memory=StreakStore(login),
-                on_notify=lambda event, title, message, url="": self._notify(title, message, event=event, platform="twitch", url=url),
-                on_mention=self._twitch_mention,
+                on_notify=lambda event, title, message, url="", mention="": self._notify(
+                    title, message, event=event, platform="twitch", url=url, mention=mention),
+                on_mention=lambda who, channel, text, login=login: self._twitch_mention(who, channel, text, login),
                 on_log=lambda message, channel, login=login: self._log(message, "Twitch points", channel, platform="twitch"),
                 on_points=self._twitch_points,
                 on_subs=lambda subs, first: self.add_subscriptions(subs, notify_new=not first),

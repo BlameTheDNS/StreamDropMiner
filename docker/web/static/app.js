@@ -39,11 +39,11 @@ function bar(percent, color) {
   return h("div", { class: "bar" }, h("i", { style: `width:${Math.max(0, Math.min(100, percent))}%;background:${color}` }));
 }
 
-function toast(title, message, url) {
+function toast(title, message, mention) {
   const el = h("div", { class: "toast" }, h("b", {}, title), message || "",
-    /^https:\/\//.test(url || "") ? h("div", {}, h("a", { href: url, target: "_blank", rel: "noopener" }, "Open chat")) : null);
+    mention ? h("div", {}, h("button", { class: "link", onclick: () => { el.remove(); openReply(mention); } }, "Reply")) : null);
   $("toasts").append(el);
-  setTimeout(() => el.remove(), url ? 20000 : 6000);
+  setTimeout(() => el.remove(), mention ? 20000 : 6000);
 }
 
 async function command(name, payload = {}) {
@@ -87,6 +87,8 @@ function route(hash) {
   routing = true;
   // from the address, no tab means the first tab (a click on the menu keeps the last one)
   const first = { drops: "kick", points: "channels", subs: "active", rewards: "drops", logs: "all", settings: "kick" };
+  const mention = /^#mention\/(\w+)$/.exec(hash || "");  // a tapped notification
+  if (mention) { openReply(mention[1]); hash = `#${currentPage}`; }
   let page = String(hash || "").replace(/^#/, "") || "main";
   if (!page.includes("/") && first[page]) page += `/${first[page]}`;
   try { showPage(page); } finally { routing = false; }
@@ -1241,7 +1243,8 @@ function addLog(log) {
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   const site = log.platform === "twitch" ? h("span", { class: "twitch-chip log-site" }, "Twitch")
     : log.platform === "kick" ? h("span", { class: "kick-chip log-site" }, "Kick") : null;
-  const line = h("div", { "data-platform": log.platform || "" }, `[${log.time || ""}] `, site, log.message);
+  const line = h("div", { "data-platform": log.platform || "" }, `[${log.time || ""}] `, site, log.message,
+    log.mention ? h("button", { class: "link", onclick: () => openReply(log.mention) }, "Reply") : null);
   line.hidden = !!logTab && log.platform !== logTab;
   box.append(line);
   while (box.childNodes.length > 2000) box.firstChild.remove();
@@ -1978,7 +1981,7 @@ function connect() {
       case "state": applyState(event.state); break;
       case "log": addLog(event.log); break;
       case "log_history": showLogHistory(event.logs || []); break;
-      case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message, event.url); break;
+      case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message, event.mention); break;
       case "reward_history": rewardHistory = event.history || []; renderHistory(); renderToday(); break;
       case "drop_history": dropHistory = event.history || []; renderDrops(); renderToday(); break;
       case "twitch_drops": loadTwitchDrops(); break;
@@ -2306,6 +2309,10 @@ function renderGoal(settings) {
   $("favourites").replaceChildren(...favourites.map((name) => h("span", { class: "chip" }, name,
     h("button", { class: "chip-x", "aria-label": `Remove ${name}`, title: "Remove",
       onclick: () => command("update_settings", { twitch_favourites: favourites.filter((f) => f !== name) }) }, "×"))));
+  const replies = settings.twitch_replies || [];
+  $("replies").replaceChildren(...replies.map((text) => h("span", { class: "chip" }, text,
+    h("button", { class: "chip-x", "aria-label": `Remove ${text}`, title: "Remove",
+      onclick: () => command("update_settings", { twitch_replies: replies.filter((r) => r !== text) }) }, "×"))));
 }
 document.querySelectorAll("[data-goal]").forEach((b) => b.addEventListener("click", () =>
   command("update_settings", { twitch_drops_mode: b.dataset.goal })));
@@ -2325,6 +2332,60 @@ async function addFavourite() {
 }
 $("favourite-add").addEventListener("click", addFavourite);
 $("favourite-input").addEventListener("keydown", (e) => { if (e.key === "Enter") addFavourite(); });
+
+// ---- replying to a chat mention -------------------------------------------------------
+
+let replyTo = "";
+async function openReply(id) {
+  const result = await command("twitch_mention", { id });
+  if (!result.ok) return;
+  const m = result.mention;
+  replyTo = id;
+  $("reply-title").textContent = `${m.who} at ${m.channel}`;
+  $("reply-message").textContent = m.text;
+  $("reply-text").value = "";
+  $("reply-send").disabled = false;
+  $("reply-ready").replaceChildren(...(result.can_send ? result.replies : []).map((text) =>
+    h("button", { type: "button", class: "ready", onclick: () => { $("reply-text").value = text; $("reply-send").focus(); } }, text)));
+  $("reply-send-row").classList.toggle("hidden", !result.can_send);
+  $("reply-sign-in").classList.toggle("hidden", result.can_send);
+  $("reply-note").className = "reply-note";
+  $("reply-note").textContent = !result.can_send ? "To reply from here, sign in to Twitch once more. That lets the app type in chat."
+    : m.answer ? `You answered: ${m.answer}` : "";
+  $("reply-chat").href = `https://www.twitch.tv/${encodeURIComponent(m.channel)}`;
+  $("reply").classList.remove("hidden");
+  (result.can_send ? $("reply-ready").firstChild || $("reply-text") : $("reply-sign-in")).focus();
+}
+const closeReply = () => { $("reply").classList.add("hidden"); replyTo = ""; };
+$("reply-close").onclick = closeReply;
+$("reply").addEventListener("click", (e) => { if (e.target.id === "reply") closeReply(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && replyTo) closeReply(); });
+$("reply-sign-in").onclick = () => { closeReply(); showPage("accounts"); startTwitchLogin(); };
+$("reply-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = replyTo, text = $("reply-text").value.trim();
+  if (!text || $("reply-send").disabled) return;
+  $("reply-send").disabled = true;
+  $("reply-note").className = "reply-note";
+  $("reply-note").textContent = "Sending…";
+  const result = await command("twitch_reply", { id, text });
+  if (result.sent) toast("Reply sent", text);
+  if (replyTo !== id) return;
+  $("reply-send").disabled = false;
+  if (result.sent) { closeReply(); return; }
+  $("reply-note").className = "reply-note bad";
+  $("reply-note").textContent = result.error || "That didn't work.";
+});
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.mention) openReply(e.data.mention); });
+
+async function addReply() {
+  const text = $("reply-add-input").value.trim();
+  const replies = state.settings?.twitch_replies || [];
+  if (text && !replies.includes(text)) await command("update_settings", { twitch_replies: [...replies, text] });
+  $("reply-add-input").value = "";
+}
+$("reply-add").addEventListener("click", addReply);
+$("reply-add-input").addEventListener("keydown", (e) => { if (e.key === "Enter") addReply(); });
 
 // ---- backup ---------------------------------------------------------------------------
 

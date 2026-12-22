@@ -8,14 +8,14 @@ public static class Notifier
 {
     private static bool _registered;
 
-    /// <summary>A notification was clicked; with the address it is about, or "".</summary>
+    /// <summary>A notification was clicked; with the id of the chat mention it is about, or "".</summary>
     public static event Action<string>? Activated;
 
     public static void Register()
     {
         try
         {
-            AppNotificationManager.Default.NotificationInvoked += (_, args) => Activated?.Invoke(args.Arguments.TryGetValue("url", out var url) ? url : "");
+            AppNotificationManager.Default.NotificationInvoked += (_, args) => Activated?.Invoke(args.Arguments.TryGetValue("mention", out var mention) ? mention : "");
             AppNotificationManager.Default.Register();
             _registered = true;
         }
@@ -44,7 +44,7 @@ public static class Notifier
         _registered = false;
     }
 
-    public static void Show(string title, string message, string url = "")
+    public static void Show(string title, string message, string mention = "")
     {
         if (!_registered || !AppServices.State.Notifications)
         {
@@ -56,9 +56,9 @@ public static class Notifier
             var builder = new AppNotificationBuilder()
                 .AddText(title)
                 .AddText(message);
-            if (url.Length > 0)
+            if (mention.Length > 0)
             {
-                builder.AddArgument("url", url);
+                builder.AddArgument("mention", mention);
             }
             AppNotificationManager.Default.Show(builder.BuildNotification());
         }

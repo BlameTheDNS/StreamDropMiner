@@ -58,6 +58,19 @@ def _event_table(value):
     return value if isinstance(value, dict) else {}
 
 
+REPLIES = ["Hey!", "Yes!", "Not today", "haha", "Thanks!"]
+
+
+def _replies(value):
+    """Ready-made replies to a chat mention, each once, in order."""
+    out = []
+    for text in value if isinstance(value, list) else REPLIES:
+        text = " ".join(str(text or "").split())[:200]
+        if text and text not in out:
+            out.append(text)
+    return out[:20]
+
+
 def _game_names(value):
     return [str(name) for name in value if str(name).strip()] if isinstance(value, list) else []
 
@@ -134,6 +147,7 @@ SETTINGS = {
     "twitch_follow_raids": (True, _flag),
     "twitch_watch_streaks": (True, _flag),
     "twitch_chat": (True, _flag),  # sit in chat without typing
+    "twitch_replies": (REPLIES, _replies),  # ready-made replies to a mention
     "twitch_predictions": (True, _flag),
     "twitch_drops": (True, _flag),  # watch for Twitch drops on followed channels and claim them
     "twitch_drops_all": (False, _flag),  # also every other game's drops, on channels you don't follow
@@ -156,7 +170,7 @@ SETTINGS = {
 
 def _fresh(default):
     """A new copy of a list or dict default, so instances never share one."""
-    return type(default)() if isinstance(default, (list, dict)) else default
+    return type(default)(default) if isinstance(default, (list, dict)) else default
 
 
 def _fill_item(item):

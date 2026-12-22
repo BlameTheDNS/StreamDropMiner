@@ -12,6 +12,7 @@ import json
 import re
 import secrets
 import socket
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -22,7 +23,8 @@ CLIENT_ID_TV = "ue6666qo983tsx6so1t0vnawi233wa"  # device-code sign-in and API c
 CLIENT_ID_WEB = "kimne78kx3ncx6brgo4mv6wki5h1ko"  # the Hermes websocket
 CLIENT_VERSION = "ef928475-9403-42f2-8a34-55784bd08e16"
 GQL_URL = "https://gql.twitch.tv/gql"
-SCOPES = "channel_read chat:read user_blocks_edit user_blocks_read user_follows_edit user_read"
+CHAT_SCOPE = "chat:edit"  # replying to a mention; sign-ins from before 3.2.0 don't have it
+SCOPES = f"channel_read {CHAT_SCOPE} chat:read user_blocks_edit user_blocks_read user_follows_edit user_read"
 UA_TV = ("Mozilla/5.0 (Linux; Android 7.1; Smart Box C1) AppleWebKit/537.36 (KHTML, like Gecko) "
          "Chrome/108.0.0.0 Safari/537.36")
 UA_WEB = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -195,7 +197,45 @@ def validate(token):
     if status != 200:
         raise TwitchError(f"Twitch didn't answer the sign-in check ({status}).")
     data = json.loads(body)
-    return {"login": data.get("login", ""), "user_id": str(data.get("user_id", ""))}
+    return {"login": data.get("login", ""), "user_id": str(data.get("user_id", "")),
+            "scopes": [str(s) for s in data.get("scopes") or []]}
+
+
+def send_chat(token, login, channel, text, timeout=12):
+    """Type one line in a channel's chat, over a connection of its own. Raises TwitchError with Twitch's reason."""
+    text = " ".join(str(text).split())[:450]
+    if not re.fullmatch(r"\w{1,25}", channel, re.ASCII) or not text:
+        raise TwitchError("Nothing to send.")
+    sent, buffer, deadline = False, b"", time.monotonic() + timeout
+    try:
+        with socket.create_connection(("irc.chat.twitch.tv", 6697), timeout=timeout) as raw, \
+                ssl.create_default_context().wrap_socket(raw, server_hostname="irc.chat.twitch.tv") as chat:
+            chat.sendall(f"CAP REQ :twitch.tv/commands\r\nPASS oauth:{token}\r\nNICK {login}\r\n".encode())
+            while time.monotonic() < deadline:
+                chat.settimeout(max(0.1, deadline - time.monotonic()))
+                chunk = chat.recv(65536)
+                if not chunk:
+                    break
+                buffer += chunk
+                *lines, buffer = buffer.split(b"\r\n")
+                for line in (raw_line.decode("utf-8", "replace") for raw_line in lines):
+                    if line.startswith("PING"):
+                        chat.sendall(f"PONG{line[4:]}\r\n".encode())
+                    elif not sent and re.match(r":\S+ 001 ", line):
+                        chat.sendall(f"PRIVMSG #{channel} :{text}\r\n".encode())
+                        sent = True
+                    elif not sent and " NOTICE * :" in line:
+                        raise SignInNeeded("Twitch sign-in expired. Sign in again.")
+                    elif sent and f" USERSTATE #{channel}" in line:  # Twitch's answer to a line it took
+                        return
+                    elif sent and f" NOTICE #{channel} :" in line:
+                        raise TwitchError(line.split(f" NOTICE #{channel} :", 1)[1])
+    except OSError as exc:
+        if not sent:
+            raise TwitchError(f"Twitch chat can't be reached: {exc}") from exc
+    if sent:
+        raise TwitchError("Twitch didn't confirm it. Look in the chat before you send it again.")
+    raise TwitchError("Twitch chat didn't answer.")
 
 
 def dig(data, *path, default=None):

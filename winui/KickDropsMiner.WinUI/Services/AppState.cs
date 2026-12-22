@@ -283,6 +283,7 @@ public sealed class AppState : INotifyPropertyChanged
     /// <summary>Games whose new drops are queued automatically, and for which account (empty = first).</summary>
     public IReadOnlyList<string> AutoAddGames { get; private set; } = [];
     /// <summary>Twitch's own list of games to farm by themselves.</summary>
+    public IReadOnlyList<string> TwitchReplies { get; private set; } = [];
     public IReadOnlyList<string> TwitchGames { get; private set; } = [];
     /// <summary>Off with "Only cases": the Kick queue's drops wait.</summary>
     public bool KickDrops { get; private set; } = true;
@@ -370,7 +371,7 @@ public sealed class AppState : INotifyPropertyChanged
                 var typeValue = type.GetString();
                 if (typeValue == "log" && eventElement.TryGetProperty("log", out var log))
                 {
-                    AddLog(ReadString(log, "drop"), ReadString(log, "creator"), ReadString(log, "message"), ReadString(log, "platform"));
+                    AddLog(ReadString(log, "drop"), ReadString(log, "creator"), ReadString(log, "message"), ReadString(log, "platform"), ReadString(log, "mention"));
                 }
                 else if (typeValue == "reward_history" && eventElement.TryGetProperty("history", out var history))
                 {
@@ -390,7 +391,7 @@ public sealed class AppState : INotifyPropertyChanged
                 }
                 else if (typeValue == "notify")
                 {
-                    Notifier.Show(ReadString(eventElement, "title"), ReadString(eventElement, "message"), ReadString(eventElement, "url"));
+                    Notifier.Show(ReadString(eventElement, "title"), ReadString(eventElement, "message"), ReadString(eventElement, "mention"));
                 }
                 else if ((typeValue == "state" || typeValue == "progress") && eventElement.TryGetProperty("state", out var state))
                 {
@@ -454,6 +455,7 @@ public sealed class AppState : INotifyPropertyChanged
                 ? games.EnumerateArray().Where(g => g.ValueKind == JsonValueKind.String).Select(g => g.GetString() ?? "").Where(g => g.Length > 0).ToList()
                 : [];
             TwitchGames = ReadStrings(settings, "twitch_games");
+            TwitchReplies = ReadStrings(settings, "twitch_replies");
             KickDrops = ReadBool(settings, "kick_drops", true);
             TwitchPoints = ReadBool(settings, "twitch_points", true);
             AutoAddAccount = ReadString(settings, "auto_add_account");
@@ -1305,7 +1307,7 @@ public sealed class AppState : INotifyPropertyChanged
         AddLog(current.Drop, current.Creator, $"Skipped creator: {current.Creator}.");
     }
 
-    public void AddLog(string drop, string creator, string message, string platform = "")
+    public void AddLog(string drop, string creator, string message, string platform = "", string mention = "")
     {
         void Add()
         {
@@ -1314,7 +1316,8 @@ public sealed class AppState : INotifyPropertyChanged
                 Drop = drop,
                 Creator = creator,
                 Message = message,
-                Platform = platform ?? ""
+                Platform = platform ?? "",
+                Mention = mention
             });
             while (Logs.Count > MaxLogEntries)
             {

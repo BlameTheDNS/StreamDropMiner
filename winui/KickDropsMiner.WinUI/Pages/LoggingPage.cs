@@ -127,8 +127,23 @@ public sealed class LoggingPage : Page
     private void RefreshLogs()
     {
         _logList.ItemsSource = FilteredLogs()
-            .Select(log => $"[{log.Time:HH:mm:ss}] {log.Drop} | {log.Creator} | {log.Message}")
+            .Select(log => log.Mention.Length > 0 ? MentionLine(log) : (object)Line(log))
             .ToArray();
+    }
+
+    private static string Line(LogEntry log) => $"[{log.Time:HH:mm:ss}] {log.Drop} | {log.Creator} | {log.Message}";
+
+    /// <summary>A chat mention, with Reply next to it.</summary>
+    private StackPanel MentionLine(LogEntry log)
+    {
+        var reply = new HyperlinkButton { Content = "Reply", Padding = new Thickness(6, 2, 6, 2) };
+        reply.Click += async (_, _) => await ReplyDialog.ShowAsync(XamlRoot, log.Mention);
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { new TextBlock { Text = Line(log), VerticalAlignment = VerticalAlignment.Center }, reply },
+        };
     }
 
     private void Logs_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)

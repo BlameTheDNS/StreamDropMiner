@@ -181,6 +181,34 @@ public sealed partial class SettingsPage : Page
         {
             FavouritesPanel.Children.Add(Chip(name, $"Remove {name}", () => SaveTwitchAsync("twitch_favourites", favourites.Where(f => f != name).ToList())));
         }
+
+        var replies = State.TwitchReplies;
+        RepliesPanel.Children.Clear();
+        foreach (var text in replies)
+        {
+            RepliesPanel.Children.Add(Chip(text, $"Remove {text}", () => SaveTwitchAsync("twitch_replies", replies.Where(r => r != text).ToList())));
+        }
+    }
+
+    private async void ReplyAdd_Click(object sender, RoutedEventArgs e) => await AddReplyAsync();
+
+    private async void Reply_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter)
+        {
+            e.Handled = true;
+            await AddReplyAsync();
+        }
+    }
+
+    private async Task AddReplyAsync()
+    {
+        var text = ReplyBox.Text.Trim();
+        ReplyBox.Text = "";
+        if (text.Length > 0 && !State.TwitchReplies.Contains(text))
+        {
+            await SaveTwitchAsync("twitch_replies", State.TwitchReplies.Append(text).ToList());
+        }
     }
 
     private async Task SaveTwitchAsync(string key, object value)

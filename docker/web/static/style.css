@@ -507,6 +507,16 @@ tr.clickable:hover { background: var(--surface-2); }
 
 /* Check logins */
 .modal.login-check { max-width: 480px; }
+.modal.reply { max-width: 460px; gap: 12px; }
+.modal.reply h2 { margin: 0; }
+.modal.reply blockquote { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); overflow-wrap: anywhere; }
+.modal.reply .chips { margin: 0; }
+.modal.reply .ready { border-radius: 999px; min-width: 0; padding: 6px 14px; }
+#reply-send-row { display: flex; flex-wrap: nowrap; gap: 8px; }
+#reply-send-row.hidden { display: none; }
+#reply-text { flex: 1; min-width: 0; }
+.reply-note:empty { display: none; }
+.reply-note.bad { color: var(--danger); }
 .check-list { overflow-y: auto; }
 .check-account { border-top: 1px solid var(--border); }
 .check-account summary { display: flex; align-items: center; gap: 10px; padding: 12px 2px; cursor: pointer; }
