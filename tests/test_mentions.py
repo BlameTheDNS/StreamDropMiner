@@ -66,6 +66,16 @@ class MentionTests(unittest.TestCase):
         self.assertEqual([("shroud", "@mantax Not PRIVMSG today")], said)
         self.assertEqual("Not PRIVMSG today", app.twitch_mention({"id": mention})["mention"]["answer"])
 
+    def test_chat_around_it_is_kept(self):
+        app = Backend()
+        mention, other = app._twitch_mention("mantax", "shroud", "hey @me"), app._twitch_mention("a", "b", "c")
+        app._twitch_around(mention, "before", [{"who": "x", "text": "1"}])
+        for text in "23":
+            app._twitch_around(mention, "after", [{"who": "x", "text": text}])
+        found = Backend().twitch_mention({"id": mention})["mention"]
+        self.assertEqual((["1"], ["2", "3"]), tuple([line["text"] for line in found[side]] for side in ("before", "after")))
+        self.assertNotIn("before", app.twitch_mention({"id": other})["mention"])
+
     def test_nothing_is_sent_without_text_or_mention(self):
         app = Backend()
         app._twitch_miners["me"] = SimpleNamespace(say=lambda *args: self.fail("sent"))

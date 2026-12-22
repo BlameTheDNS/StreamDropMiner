@@ -584,7 +584,7 @@ class OldMinerParityTests(unittest.TestCase):
         for _ in range(2):
             miner._chat_message(":mantax!m@m.tmi.twitch.tv PRIVMSG #shroud :hey @miranov: hi!")
         self.assertEqual([("twitch_mention", "mantax mentions you at shroud", "hey @miranov: hi!", "https://www.twitch.tv/shroud", "id1")], told)
-        self.assertEqual([("mantax", "shroud", "hey @miranov: hi!")] * 2, kept)  # every one is kept
+        self.assertEqual([("mantax", "shroud", "hey @miranov: hi!", "")] * 2, kept)  # every one is kept
 
     def test_filter_comes_along_from_run_py(self):
         from core.config import _bet

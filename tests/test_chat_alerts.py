@@ -10,6 +10,7 @@ from unittest import mock
 
 from core import config, notify, webpush
 from core.service import notifications, points
+from core.twitch import miner as m
 from tests.test_twitch_miner import make_miner
 
 MOD = "@badges=moderator/1;mod=1;room-id=1 "
@@ -45,6 +46,31 @@ class ChatAlertTests(unittest.TestCase):
         self.say("miranov lurkers get a ban", "amod", MOD)
         self.assertEqual([], self.say("ban ban", "amod", MOD))
         self.assertEqual([("twitch_mention", False)], self.say("@miranov ban?", "amod", MOD))
+
+    def test_chat_around_a_mention(self):
+        kept = {"before": [], "after": []}
+        self.miner.on_mention = lambda *args: "id1"
+        self.miner.on_around = lambda mention, side, lines: kept[side].extend(line["text"] for line in lines)
+        for n in range(7):
+            self.say(f"b{n}")
+        self.say("elsewhere", channel="other")
+        self.say("@miranov hi")
+        self.say("elsewhere", channel="other")
+        for n in range(7):
+            self.say(f"a{n}")
+        self.assertEqual(["b2", "b3", "b4", "b5", "b6"], kept["before"])
+        self.assertEqual(["a0", "a1", "a2", "a3", "a4"], kept["after"])
+        self.assertEqual([], self.miner._chat_waiting)
+
+    def test_old_chat_is_not_around_it(self):
+        kept = []
+        self.miner.on_mention = lambda *args: "id1"
+        self.miner.on_around = lambda *args: kept.append(args)
+        now = m.time.time()
+        for text, at in (("old", now), ("@miranov hi", now + 7200), ("late", now + 14400)):
+            with mock.patch.object(m.time, "time", return_value=at):
+                self.say(text)
+        self.assertEqual([], kept)
 
     def test_followed_word_once_per_channel(self):
         self.assertEqual([("twitch_word", False)], self.say("GIVEAWAY now!"))

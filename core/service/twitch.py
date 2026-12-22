@@ -80,6 +80,12 @@ class TwitchMixin:
         self._log(self._mention_line(entry), "Twitch points", channel, platform="twitch", mention=entry["id"])
         return entry["id"]
 
+    def _twitch_around(self, mention, side, lines):
+        """Keep the chat messages just "before" or "after" a mention with it."""
+        with self._lock:
+            self._twitch_save_mentions([{**m, side: (m.get(side) or []) + lines} if m.get("id") == mention else m
+                                        for m in self._twitch_mentions()])
+
     @staticmethod
     def _mention_line(m):
         what = "may be warning you" if m.get("kind") == "warning" else "mentioned you"
@@ -380,6 +386,7 @@ class TwitchMixin:
                 on_notify=lambda event, title, message, url="", mention="", critical=False: self._notify(
                     title, message, event=event, platform="twitch", url=url, mention=mention, critical=critical),
                 on_mention=lambda who, channel, text, kind="", login=login: self._twitch_mention(who, channel, text, login, kind),
+                on_around=self._twitch_around,
                 on_log=lambda message, channel, login=login: self._log(message, "Twitch points", channel, platform="twitch"),
                 on_points=self._twitch_points,
                 on_subs=lambda subs, first: self.add_subscriptions(subs, notify_new=not first),

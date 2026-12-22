@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import collections
 import functools
 import json
 import re
@@ -202,6 +203,8 @@ def _rid():
 
 
 CHAT_LINE = re.compile(r"(?:@(\S+) )?:([^!\s]+)!\S+ PRIVMSG #(\S+) :(.*)", re.S)
+CHAT_AROUND = 5  # chat messages kept before and after a mention
+CHAT_AROUND_SECONDS = 1800  # and no older or later than this
 CHAT_REMOVED = re.compile(r"(?:@(\S+) )?:\S+ CLEARCHAT #(\S+) :(\S+)")
 
 
@@ -253,13 +256,16 @@ class TwitchMiner:
     """Runs in its own threads until stop(). Everything it finds goes out through the callbacks."""
 
     def __init__(self, store, settings, on_log, on_points, on_subs, on_status=None, on_drops=None, on_claimed=None,
-                 on_watch=None, on_manual=None, memory=None, on_notify=None, on_mention=None):
+                 on_watch=None, on_manual=None, memory=None, on_notify=None, on_mention=None, on_around=None):
         """store: load() -> {access_token, refresh_token, device_id, user_id, login}, save(dict).
         settings: () -> dict of the twitch_* switches. on_log(message, channel). on_points(login, channel,
         balance, reason, event). on_subs(subs, first_sync). on_status()."""
         self.store, self.settings = store, settings
         self.on_notify = on_notify or (lambda event, title, message, url="", mention="", critical=False: None)
         self.on_mention = on_mention or (lambda who, channel, text, kind="": "")  # returns the id it is kept under
+        self.on_around = on_around or (lambda mention, side, lines: None)  # chat "before" or "after" a kept mention
+        self._chat_recent = {}  # channel -> its last few messages
+        self._chat_waiting = []  # mentions still collecting what is said after them: [id, channel, messages left, until]
         self._told = {}  # (kind, channel, ...) -> when a chat line like that was last told
         self._chat_words = (None, (), ())  # (read at, words, danger words)
         self.memory = memory  # load()/save(dict): which streaks are done, so a restart doesn't start over
@@ -1530,6 +1536,7 @@ class TwitchMiner:
             return
         _, who, channel, text = found.groups()
         text = text.replace("\x01ACTION ", "").strip("\x01")[:300]
+        before = self._chat_lines(who, channel, text)
         me = self.login.lower()
         if who == me:
             return
@@ -1542,12 +1549,12 @@ class TwitchMiner:
         to_me, mentioned = find_word(text, (me,)), find_word(text, (f"@{me}",))
         kept = None
         if to_me and find_word(text, danger):
-            kept = self.on_mention(who, channel, text, "warning")
+            kept = self._keep_mention(before, who, channel, text, "warning")
             if self._tell_again(600, "danger", channel):
                 self.on_notify("twitch_danger", f"Warning by {who} at {channel}", text, url, kept, True)
                 return
         if mentioned:
-            kept = kept or self.on_mention(who, channel, text)
+            kept = kept or self._keep_mention(before, who, channel, text)
             if self._tell_again(60, "mention", channel):
                 self.on_notify("twitch_mention", f"{who} mentions you at {channel}", text, url, kept)
             return
@@ -1555,6 +1562,30 @@ class TwitchMiner:
         if word and self._tell_again(300, "word", channel, word.lower()):
             self._log(f"\"{word}\" at {channel}: {who}: {text}", channel)
             self.on_notify("twitch_word", f"\"{word}\" at {channel}", f"{who}: {text}", url)
+
+    def _chat_lines(self, who, channel, text):
+        """Remember a message, give it to the mentions waiting for what came after, and return what came before it."""
+        now = time.time()
+        line = {"who": who, "text": text, "at": now}
+        for waiting in list(self._chat_waiting):
+            mention, where, _, until = waiting
+            if where == channel and now < until:
+                self.on_around(mention, "after", [line])
+                waiting[2] -= 1
+            if waiting[2] <= 0 or now >= until:
+                self._chat_waiting.remove(waiting)
+        recent = self._chat_recent.setdefault(channel, collections.deque(maxlen=CHAT_AROUND))
+        before = [old for old in recent if now - old["at"] < CHAT_AROUND_SECONDS]
+        recent.append(line)
+        return before
+
+    def _keep_mention(self, before, who, channel, text, kind=""):
+        kept = self.on_mention(who, channel, text, kind)
+        if kept:
+            if before:
+                self.on_around(kept, "before", before)
+            self._chat_waiting.append([kept, channel, CHAT_AROUND, time.time() + CHAT_AROUND_SECONDS])
+        return kept
 
     def _chat_removed(self, line):
         """Twitch took someone's messages away: tell when that is you (a timeout or a ban)."""
