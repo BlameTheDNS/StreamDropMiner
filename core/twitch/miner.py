@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import functools
 import json
 import re
 import random
@@ -200,6 +201,34 @@ def _rid():
     return secrets.token_urlsafe(16)[:21]
 
 
+CHAT_LINE = re.compile(r"(?:@(\S+) )?:([^!\s]+)!\S+ PRIVMSG #(\S+) :(.*)", re.S)
+CHAT_REMOVED = re.compile(r"(?:@(\S+) )?:\S+ CLEARCHAT #(\S+) :(\S+)")
+# Chat bots are moderators too, and post rules with words like "ban" all day.
+CHAT_BOTS = {"nightbot", "streamelements", "streamlabs", "moobot", "fossabot", "wizebot", "sery_bot", "botrixoficial",
+             "coebot", "deepbot", "phantombot", "commanderroot", "soundalerts", "kofistreambot", "tangiabot", "own3d"}
+
+
+@functools.lru_cache(maxsize=64)
+def _word_pattern(words):
+    return re.compile("|".join(rf"(?<!\w){re.escape(w)}(?!\w)" for w in words), re.I) if words else None
+
+
+def find_word(text, words):
+    """The first of these whole words (or phrases) in the text, or ""."""
+    pattern = _word_pattern(tuple(words))
+    found = pattern.search(text) if pattern else None
+    return found.group(0) if found else ""
+
+
+def is_moderator(tags, who):
+    """The streamer or a moderator, by the tags Twitch puts on a chat line; chat bots don't count."""
+    tags = dict(part.partition("=")[::2] for part in (tags or "").split(";"))
+    badges = {badge.partition("/")[0] for badge in tags.get("badges", "").split(",")}
+    if who in CHAT_BOTS or "bot-badge" in badges:
+        return False
+    return tags.get("mod") == "1" or bool(badges & {"broadcaster", "moderator", "lead_moderator", "staff"})
+
+
 class Channel:
     def __init__(self, cid, login, name):
         self.id, self.login, self.name = cid, login, name
@@ -241,9 +270,10 @@ class TwitchMiner:
         settings: () -> dict of the twitch_* switches. on_log(message, channel). on_points(login, channel,
         balance, reason, event). on_subs(subs, first_sync). on_status()."""
         self.store, self.settings = store, settings
-        self.on_notify = on_notify or (lambda event, title, message, url="", mention="": None)
-        self.on_mention = on_mention or (lambda who, channel, text: "")  # returns the id it is kept under
-        self._mentioned = {}  # channel -> when the last mention there was told
+        self.on_notify = on_notify or (lambda event, title, message, url="", mention="", critical=False: None)
+        self.on_mention = on_mention or (lambda who, channel, text, kind="": "")  # returns the id it is kept under
+        self._told = {}  # (kind, channel, ...) -> when a chat line like that was last told
+        self._chat_words = (None, (), ())  # (read at, words, danger words)
         self.memory = memory  # load()/save(dict): which streaks are done, so a restart doesn't start over
         self._remembered, self._remembered_at = {}, 0.0
         self.on_log, self.on_points, self.on_subs = on_log, on_points, on_subs
@@ -1497,17 +1527,62 @@ class TwitchMiner:
         self.client.watch_segments(c.playlist, c.seen)
         return self.client.minute_watched(c.id, c.login, c.broadcast_id, c.game, c.game_id)
 
-    def _mention(self, line):
-        """Someone wrote @you in a chat; told at most once a minute per channel."""
-        found = re.match(r"(?:@\S+ )?:([^!\s]+)!\S+ PRIVMSG #(\S+) :(.*)", line)
+    def _tell_again(self, seconds, *key):
+        """False when a line like this was told less than so many seconds ago."""
+        now = time.monotonic()
+        if now - self._told.get(key, -seconds) < seconds:
+            return False
+        self._told[key] = now
+        return True
+
+    def _chat_message(self, line):
+        """One chat line: a warning (danger word, to you or by a moderator to everyone), a mention, or a word you follow."""
+        found = CHAT_LINE.match(line)
         if not found:
             return
-        who, channel, text = found.groups()
-        kept = self.on_mention(who, channel, text[:300])
-        now = time.monotonic()
-        if now - self._mentioned.get(channel, -60) >= 60:
-            self._mentioned[channel] = now
-            self.on_notify("twitch_mention", f"{who} mentions you at {channel}", text[:300], f"https://www.twitch.tv/{channel}", kept)
+        tags, who, channel, text = found.groups()
+        text = text.replace("\x01ACTION ", "").strip("\x01")[:300]
+        me = self.login.lower()
+        if who == me:
+            return
+        at, words, danger = self._chat_words
+        if at is None or time.monotonic() - at > 5:  # busy chats: not for every line
+            settings = self.settings()
+            words, danger = tuple(settings.get("twitch_words") or ()), tuple(settings.get("twitch_danger_words") or ())
+            self._chat_words = (time.monotonic(), words, danger)
+        url = f"https://www.twitch.tv/{channel}"
+        to_me, mentioned = find_word(text, (me,)), find_word(text, (f"@{me}",))
+        kept = None
+        if find_word(text, danger) and (to_me or is_moderator(tags, who) and "@" not in text):
+            kept = self.on_mention(who, channel, text, "warning")
+            if self._tell_again(600, "danger", channel):
+                self.on_notify("twitch_danger", f"Warning by {who} at {channel}", text, url, kept, True)
+                return
+        if mentioned:
+            kept = kept or self.on_mention(who, channel, text)
+            if self._tell_again(60, "mention", channel):
+                self.on_notify("twitch_mention", f"{who} mentions you at {channel}", text, url, kept)
+            return
+        word = find_word(text, words)
+        if word and self._tell_again(300, "word", channel, word.lower()):
+            self._log(f"\"{word}\" at {channel}: {who}: {text}", channel)
+            self.on_notify("twitch_word", f"\"{word}\" at {channel}", f"{who}: {text}", url)
+
+    def _chat_removed(self, line):
+        """Twitch took someone's messages away: tell when that is you (a timeout or a ban)."""
+        found = CHAT_REMOVED.match(line)
+        if not found or found.group(3).lower() != self.login.lower():
+            return
+        tags, channel = found.group(1) or "", found.group(2)
+        seconds = re.search(r"(?:^|;)ban-duration=(\d+)", tags)
+        if seconds:
+            minutes = max(1, round(int(seconds.group(1)) / 60))
+            what = f"You got a timeout of {minutes} minute{'' if minutes == 1 else 's'} at {channel}"
+        else:
+            what = f"You were banned at {channel}"
+        self._log(what, channel)
+        if self._tell_again(60, "removed", channel, bool(seconds)):
+            self.on_notify("twitch_danger", what, "Open the channel to see why.", f"https://www.twitch.tv/{channel}", "", True)
 
     def say(self, channel, text):
         """Type a line in a channel's chat: only ever a reply the user sends."""
@@ -1532,7 +1607,7 @@ class TwitchMiner:
                 if sock is None:
                     raw = socket.create_connection(("irc.chat.twitch.tv", 6697), timeout=20)
                     sock = ssl.create_default_context().wrap_socket(raw, server_hostname="irc.chat.twitch.tv")
-                    sock.sendall(f"PASS oauth:{self.client.token}\r\nNICK {self.login}\r\n".encode())
+                    sock.sendall(f"CAP REQ :twitch.tv/tags twitch.tv/commands\r\nPASS oauth:{self.client.token}\r\nNICK {self.login}\r\n".encode())
                     joined, buffer, next_sync = set(), b"", 0.0
                 if time.monotonic() >= next_sync:
                     next_sync = time.monotonic() + 30
@@ -1560,10 +1635,19 @@ class TwitchMiner:
                 for line in lines:
                     if line.startswith(b"PING"):
                         sock.sendall(b"PONG" + line[4:] + b"\r\n")
-                    elif b"Login authentication failed" in line:
+                        continue
+                    try:
+                        if b" PRIVMSG #" in line:
+                            self._chat_message(line.decode("utf-8", "replace"))
+                            continue
+                        if b" CLEARCHAT #" in line:
+                            self._chat_removed(line.decode("utf-8", "replace"))
+                            continue
+                    except Exception as exc:  # one odd line never stops the chat
+                        self._log(f"[{self.login}] Couldn't read a chat line: {exc}")
+                        continue
+                    if b"Login authentication failed" in line:
                         raise OSError("chat sign-in failed")
-                    elif b" PRIVMSG #" in line and f"@{self.login.lower()}".encode() in line.lower():
-                        self._mention(line.decode("utf-8", "replace"))
             except OSError:
                 if sock:
                     sock.close()

@@ -182,33 +182,51 @@ public sealed partial class SettingsPage : Page
             FavouritesPanel.Children.Add(Chip(name, $"Remove {name}", () => SaveTwitchAsync("twitch_favourites", favourites.Where(f => f != name).ToList())));
         }
 
-        var replies = State.TwitchReplies;
-        RepliesPanel.Children.Clear();
-        foreach (var text in replies)
+        foreach (var (key, (_, panel, texts)) in TextLists())
         {
-            RepliesPanel.Children.Add(Chip(text, $"Remove {text}", () => SaveTwitchAsync("twitch_replies", replies.Where(r => r != text).ToList())));
+            panel.Children.Clear();
+            foreach (var text in texts)
+            {
+                panel.Children.Add(Chip(text, $"Remove {text}", () => SaveTwitchAsync(key, texts.Where(t => t != text).ToList())));
+            }
         }
     }
 
-    private async void ReplyAdd_Click(object sender, RoutedEventArgs e) => await AddReplyAsync();
+    /// <summary>Settings that are a list of short texts: their box, where the list shows, and the list.</summary>
+    private Dictionary<string, (TextBox Box, Controls.WrapPanel Panel, IReadOnlyList<string> Texts)> TextLists() => new()
+    {
+        ["twitch_replies"] = (ReplyBox, RepliesPanel, State.TwitchReplies),
+        ["twitch_words"] = (WordBox, WordsPanel, State.TwitchWords),
+        ["twitch_danger_words"] = (DangerBox, DangerPanel, State.TwitchDangerWords),
+    };
 
-    private async void Reply_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    private async void TextAdd_Click(object sender, RoutedEventArgs e) => await AddTextAsync((string)((Button)sender).Tag);
+
+    private async void Text_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {
         if (e.Key == Windows.System.VirtualKey.Enter)
         {
             e.Handled = true;
-            await AddReplyAsync();
+            await AddTextAsync((string)((TextBox)sender).Tag);
         }
     }
 
-    private async Task AddReplyAsync()
+    private async Task AddTextAsync(string key)
     {
-        var text = ReplyBox.Text.Trim();
-        ReplyBox.Text = "";
-        if (text.Length > 0 && !State.TwitchReplies.Contains(text))
+        var (box, _, texts) = TextLists()[key];
+        var text = box.Text.Trim();
+        box.Text = "";
+        if (text.Length > 0)
         {
-            await SaveTwitchAsync("twitch_replies", State.TwitchReplies.Append(text).ToList());
+            await SaveTwitchAsync(key, texts.Append(text).ToList());
         }
+    }
+
+    private async void DangerTest_Click(object sender, RoutedEventArgs e)
+    {
+        var result = await AppServices.Bridge.SendCommandAsync("test_notification", new { critical = true });
+        DangerRow.Hint = BridgeError(result)
+            ?? (result is { } value && value.TryGetProperty("message", out var message) ? message.GetString() ?? "Sent" : "Failed. See Logging.");
     }
 
     private async Task SaveTwitchAsync(string key, object value)

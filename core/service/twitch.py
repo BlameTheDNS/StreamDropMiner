@@ -68,15 +68,22 @@ class TwitchMixin:
         time.sleep(3)
         self._twitch_old_mentions()
         self._twitch_sync_miners()
+        threading.Thread(target=self._sub_reminder_loop, name="sub-reminders", daemon=True).start()
         threading.Thread(target=self._twitch_alias_loop, name="twitch-alias", daemon=True).start()
 
-    def _twitch_mention(self, who, channel, text, account=""):
-        """Log who mentioned you and keep it, so a restart doesn't lose it (the log starts empty). Returns its id."""
-        entry = {"id": uuid.uuid4().hex, "at": time.time(), "who": who, "channel": channel, "text": text, "account": account}
+    def _twitch_mention(self, who, channel, text, account="", kind=""):
+        """Log who mentioned (or, kind "warning", may be warning) you and keep it, so a restart doesn't lose it (the log starts empty). Returns its id."""
+        entry = {"id": uuid.uuid4().hex, "at": time.time(), "who": who, "channel": channel, "text": text, "account": account,
+                 "kind": kind}
         with self._lock:
             self._twitch_save_mentions(self._twitch_mentions() + [entry])
-        self._log(f"{who} mentioned you at {channel}: {text}", "Twitch points", channel, platform="twitch", mention=entry["id"])
+        self._log(self._mention_line(entry), "Twitch points", channel, platform="twitch", mention=entry["id"])
         return entry["id"]
+
+    @staticmethod
+    def _mention_line(m):
+        what = "may be warning you" if m.get("kind") == "warning" else "mentioned you"
+        return f"{m.get('who')} {what} at {m.get('channel')}: {m.get('text')}"
 
     def _twitch_save_mentions(self, mentions):
         try:
@@ -131,7 +138,7 @@ class TwitchMixin:
         for m in self._twitch_mentions():
             if time.time() - m["at"] < 7 * 86400:
                 when = datetime.fromtimestamp(m["at"])
-                self._log(f"{when.day} {when.strftime('%b %H:%M')}: {m.get('who')} mentioned you at {m.get('channel')}: {m.get('text')}",
+                self._log(f"{when.day} {when.strftime('%b %H:%M')}: {self._mention_line(m)}",
                           "Twitch points", m.get("channel"), platform="twitch", mention=m.get("id") or "")
 
     def _twitch_alias_loop(self):
@@ -346,6 +353,8 @@ class TwitchMixin:
         settings["twitch_manual"] = [dict(e) for e in self._twitch_manual()]
         settings["twitch_community_goals"] = bool(getattr(self.config, "twitch_community_goals", False))
         settings["twitch_favourites"] = list(getattr(self.config, "twitch_favourites", []) or [])
+        settings["twitch_words"] = list(getattr(self.config, "twitch_words", []) or [])
+        settings["twitch_danger_words"] = list(getattr(self.config, "twitch_danger_words", []) or [])
         settings["auto_add_games"] = list(getattr(self.config, "twitch_games", []) or [])
         settings["twitch_bet"] = dict(getattr(self.config, "twitch_bet", {}) or {})
         return settings
@@ -368,9 +377,9 @@ class TwitchMixin:
                 continue
             miner = TwitchMiner(
                 store, self._twitch_settings, memory=StreakStore(login),
-                on_notify=lambda event, title, message, url="", mention="": self._notify(
-                    title, message, event=event, platform="twitch", url=url, mention=mention),
-                on_mention=lambda who, channel, text, login=login: self._twitch_mention(who, channel, text, login),
+                on_notify=lambda event, title, message, url="", mention="", critical=False: self._notify(
+                    title, message, event=event, platform="twitch", url=url, mention=mention, critical=critical),
+                on_mention=lambda who, channel, text, kind="", login=login: self._twitch_mention(who, channel, text, login, kind),
                 on_log=lambda message, channel, login=login: self._log(message, "Twitch points", channel, platform="twitch"),
                 on_points=self._twitch_points,
                 on_subs=lambda subs, first: self.add_subscriptions(subs, notify_new=not first),

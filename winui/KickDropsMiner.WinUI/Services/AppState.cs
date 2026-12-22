@@ -284,6 +284,8 @@ public sealed class AppState : INotifyPropertyChanged
     public IReadOnlyList<string> AutoAddGames { get; private set; } = [];
     /// <summary>Twitch's own list of games to farm by themselves.</summary>
     public IReadOnlyList<string> TwitchReplies { get; private set; } = [];
+    public IReadOnlyList<string> TwitchWords { get; private set; } = [];
+    public IReadOnlyList<string> TwitchDangerWords { get; private set; } = [];
     public IReadOnlyList<string> TwitchGames { get; private set; } = [];
     /// <summary>Off with "Only cases": the Kick queue's drops wait.</summary>
     public bool KickDrops { get; private set; } = true;
@@ -391,7 +393,7 @@ public sealed class AppState : INotifyPropertyChanged
                 }
                 else if (typeValue == "notify")
                 {
-                    Notifier.Show(ReadString(eventElement, "title"), ReadString(eventElement, "message"), ReadString(eventElement, "mention"));
+                    Notifier.Show(ReadString(eventElement, "title"), ReadString(eventElement, "message"), ReadString(eventElement, "mention"), ReadBool(eventElement, "critical"));
                 }
                 else if ((typeValue == "state" || typeValue == "progress") && eventElement.TryGetProperty("state", out var state))
                 {
@@ -456,6 +458,8 @@ public sealed class AppState : INotifyPropertyChanged
                 : [];
             TwitchGames = ReadStrings(settings, "twitch_games");
             TwitchReplies = ReadStrings(settings, "twitch_replies");
+            TwitchWords = ReadStrings(settings, "twitch_words");
+            TwitchDangerWords = ReadStrings(settings, "twitch_danger_words");
             KickDrops = ReadBool(settings, "kick_drops", true);
             TwitchPoints = ReadBool(settings, "twitch_points", true);
             AutoAddAccount = ReadString(settings, "auto_add_account");

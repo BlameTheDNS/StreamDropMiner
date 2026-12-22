@@ -196,6 +196,8 @@ class WinUIBackend(
                     "notify_event_names": notify.EVENTS,
                     "auto_add_games": list(getattr(self.config, "auto_add_games", []) or []),
                     "twitch_replies": list(getattr(self.config, "twitch_replies", []) or []),
+                    "twitch_words": list(getattr(self.config, "twitch_words", []) or []),
+                    "twitch_danger_words": list(getattr(self.config, "twitch_danger_words", []) or []),
                     "twitch_games": list(getattr(self.config, "twitch_games", []) or []),
                     "kick_drops": bool(getattr(self.config, "kick_drops", True)),
                     "auto_add_account": getattr(self.config, "auto_add_account", "") or "",
@@ -288,9 +290,10 @@ class WinUIBackend(
             if isinstance(payload.get("twitch_favourites"), list):
                 from core.config import _logins
                 self.config.twitch_favourites = _logins(payload["twitch_favourites"])
-            if isinstance(payload.get("twitch_replies"), list):
-                from core.config import _replies
-                self.config.twitch_replies = _replies(payload["twitch_replies"])
+            for key in ("twitch_replies", "twitch_words", "twitch_danger_words"):
+                if isinstance(payload.get(key), list):
+                    from core.config import _texts
+                    setattr(self.config, key, _texts(payload[key]))
             if isinstance(payload.get("twitch_bet"), dict):
                 from core.config import _bet
                 self.config.twitch_bet = _bet({**self.config.twitch_bet, **payload["twitch_bet"]})

@@ -61,14 +61,25 @@ def _event_table(value):
 REPLIES = ["Hey!", "Yes!", "Not today", "haha", "Thanks!"]
 
 
-def _replies(value):
-    """Ready-made replies to a chat mention, each once, in order."""
+DANGER_WORDS = ["ban", "bans", "banned", "timeout", "lurker", "lurkers", "lurking", "bot", "bots", "viewbot", "viewbots", "afk"]
+
+
+def _texts(value, default=()):
+    """Short texts, each once, in order."""
     out = []
-    for text in value if isinstance(value, list) else REPLIES:
+    for text in value if isinstance(value, list) else default:
         text = " ".join(str(text or "").split())[:200]
-        if text and text not in out:
+        if text and text.lower() not in [t.lower() for t in out]:
             out.append(text)
-    return out[:20]
+    return out[:50]
+
+
+def _replies(value):
+    return _texts(value, REPLIES)
+
+
+def _danger(value):
+    return _texts(value, DANGER_WORDS)
 
 
 def _game_names(value):
@@ -148,6 +159,8 @@ SETTINGS = {
     "twitch_watch_streaks": (True, _flag),
     "twitch_chat": (True, _flag),  # sit in chat without typing
     "twitch_replies": (REPLIES, _replies),  # ready-made replies to a mention
+    "twitch_words": ([], _texts),  # tell me when one of these comes by in chat
+    "twitch_danger_words": (DANGER_WORDS, _danger),  # an emergency when said to you, or by a moderator
     "twitch_predictions": (True, _flag),
     "twitch_drops": (True, _flag),  # watch for Twitch drops on followed channels and claim them
     "twitch_drops_all": (False, _flag),  # also every other game's drops, on channels you don't follow

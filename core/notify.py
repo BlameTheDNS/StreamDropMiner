@@ -30,9 +30,12 @@ def send_discord(webhook, title, message):
     return _post(webhook.strip(), body, "application/json")
 
 
-def send_pushover(user_key, app_token, title, message):
-    body = urllib.parse.urlencode({"token": app_token.strip(), "user": user_key.strip(),
-                                   "title": title[:250], "message": message[:1000] or title}).encode("utf-8")
+def send_pushover(user_key, app_token, title, message, critical=False):
+    """critical: Pushover's emergency priority, which goes through silent mode and repeats until confirmed."""
+    fields = {"token": app_token.strip(), "user": user_key.strip(), "title": title[:250], "message": message[:1000] or title}
+    if critical:
+        fields.update(priority=2, retry=60, expire=1800)  # every minute, for at most half an hour
+    body = urllib.parse.urlencode(fields).encode("utf-8")
     return _post(PUSHOVER_URL, body, "application/x-www-form-urlencoded")
 
 
@@ -62,6 +65,9 @@ EVENTS = {
     "points_goal": "Twitch points enough for a reward",
     "prediction_result": "Twitch prediction won or lost",
     "twitch_mention": "Someone mentions you in Twitch chat",
+    "twitch_danger": "Emergency: Twitch chat warning, timeout or ban",
+    "twitch_word": "Your word in Twitch chat",
+    "sub_ending": "Sub ends soon, or Prime sub free again",
     "twitch_raid": "Twitch raid followed",
     "twitch_live": "Twitch channel goes live",
     "twitch_bonus": "Twitch bonus chest claimed",
@@ -87,7 +93,7 @@ def wants(config, event, channel):
     return routes(config).get(event, {}).get(channel, True)
 
 
-def channels(config):
+def channels(config, critical=False):
     """The configured channels as (name, send function) pairs."""
     found = []
     webhook = getattr(config, "discord_webhook", "") or ""
@@ -95,7 +101,7 @@ def channels(config):
         found.append(("Discord", lambda title, message: send_discord(webhook, title, message)))
     user, token = getattr(config, "pushover_user", "") or "", getattr(config, "pushover_token", "") or ""
     if user.strip() and token.strip():
-        found.append(("Pushover", lambda title, message: send_pushover(user, token, title, message)))
+        found.append(("Pushover", lambda title, message: send_pushover(user, token, title, message, critical)))
     return found
 
 
@@ -140,7 +146,7 @@ def queue(config, title, message, event=None, delay=None):
     return {}
 
 
-def send_all(config, title, message, wait=False, event=None):
+def send_all(config, title, message, wait=False, event=None, critical=False):
     """Send to every configured channel (that this event is switched on for).
 
     With wait, returns {channel: error or ""}."""
@@ -153,7 +159,7 @@ def send_all(config, title, message, wait=False, event=None):
         except Exception as exc:  # a failed notification never stops the miner
             results[name] = getattr(exc, "reason", None) and str(exc.reason) or f"{type(exc).__name__}: {exc}"
 
-    picked = [channel for channel in channels(config) if wants(config, event, channel[0].lower())]
+    picked = [channel for channel in channels(config, critical) if wants(config, event, channel[0].lower())]
     threads = [threading.Thread(target=run, args=channel, daemon=True) for channel in picked]
     for thread in threads:
         thread.start()

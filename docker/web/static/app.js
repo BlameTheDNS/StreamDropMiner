@@ -39,11 +39,12 @@ function bar(percent, color) {
   return h("div", { class: "bar" }, h("i", { style: `width:${Math.max(0, Math.min(100, percent))}%;background:${color}` }));
 }
 
-function toast(title, message, mention) {
-  const el = h("div", { class: "toast" }, h("b", {}, title), message || "",
-    mention ? h("div", {}, h("button", { class: "link", onclick: () => { el.remove(); openReply(mention); } }, "Reply")) : null);
+function toast(title, message, mention, critical) {
+  const el = h("div", { class: `toast${critical ? " critical" : ""}`, role: critical ? "alert" : null }, h("b", {}, title), message || "",
+    mention ? h("div", {}, h("button", { class: "link", onclick: () => { el.remove(); openReply(mention); } }, "Reply")) : null,
+    critical ? h("div", {}, h("button", { class: "link", onclick: () => el.remove() }, "OK")) : null);
   $("toasts").append(el);
-  setTimeout(() => el.remove(), mention ? 20000 : 6000);
+  if (!critical) setTimeout(() => el.remove(), mention ? 20000 : 6000);
 }
 
 async function command(name, payload = {}) {
@@ -1981,7 +1982,7 @@ function connect() {
       case "state": applyState(event.state); break;
       case "log": addLog(event.log); break;
       case "log_history": showLogHistory(event.logs || []); break;
-      case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message, event.mention); break;
+      case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message, event.mention, event.critical); break;
       case "reward_history": rewardHistory = event.history || []; renderHistory(); renderToday(); break;
       case "drop_history": dropHistory = event.history || []; renderDrops(); renderToday(); break;
       case "twitch_drops": loadTwitchDrops(); break;
@@ -2309,10 +2310,12 @@ function renderGoal(settings) {
   $("favourites").replaceChildren(...favourites.map((name) => h("span", { class: "chip" }, name,
     h("button", { class: "chip-x", "aria-label": `Remove ${name}`, title: "Remove",
       onclick: () => command("update_settings", { twitch_favourites: favourites.filter((f) => f !== name) }) }, "×"))));
-  const replies = settings.twitch_replies || [];
-  $("replies").replaceChildren(...replies.map((text) => h("span", { class: "chip" }, text,
-    h("button", { class: "chip-x", "aria-label": `Remove ${text}`, title: "Remove",
-      onclick: () => command("update_settings", { twitch_replies: replies.filter((r) => r !== text) }) }, "×"))));
+  for (const [key, , list] of TEXT_LISTS) {
+    const texts = settings[key] || [];
+    $(list).replaceChildren(...texts.map((text) => h("span", { class: "chip" }, text,
+      h("button", { class: "chip-x", "aria-label": `Remove ${text}`, title: "Remove",
+        onclick: () => command("update_settings", { [key]: texts.filter((t) => t !== text) }) }, "×"))));
+  }
 }
 document.querySelectorAll("[data-goal]").forEach((b) => b.addEventListener("click", () =>
   command("update_settings", { twitch_drops_mode: b.dataset.goal })));
@@ -2378,14 +2381,21 @@ $("reply-form").addEventListener("submit", async (e) => {
 });
 navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.mention) openReply(e.data.mention); });
 
-async function addReply() {
-  const text = $("reply-add-input").value.trim();
-  const replies = state.settings?.twitch_replies || [];
-  if (text && !replies.includes(text)) await command("update_settings", { twitch_replies: [...replies, text] });
-  $("reply-add-input").value = "";
+// Settings that are a list of short texts: [setting, id of the input and button, id of the list].
+var TEXT_LISTS = [["twitch_replies", "reply", "replies"], ["twitch_words", "word", "words"], ["twitch_danger_words", "danger", "danger-words"]];
+async function addText(key, id) {
+  const text = $(`${id}-input`).value.trim();
+  if (text) await command("update_settings", { [key]: [...(state.settings?.[key] || []), text] });
+  $(`${id}-input`).value = "";
 }
-$("reply-add").addEventListener("click", addReply);
-$("reply-add-input").addEventListener("keydown", (e) => { if (e.key === "Enter") addReply(); });
+for (const [key, id] of TEXT_LISTS) {
+  $(`${id}-add`).addEventListener("click", () => addText(key, id));
+  $(`${id}-input`).addEventListener("keydown", (e) => { if (e.key === "Enter") addText(key, id); });
+}
+$("danger-test").addEventListener("click", async () => {
+  const result = await command("test_notification", { critical: true });
+  if (result.ok) toast("Emergency test", result.message);
+});
 
 // ---- backup ---------------------------------------------------------------------------
 

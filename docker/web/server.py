@@ -145,7 +145,7 @@ class EventHub:
                 self._pending_state = event.get("state")
             return
         if event.get("type") == "notify":
-            forward_notification(event.get("title", ""), "\n".join(p for p in (event.get("message", ""), event.get("url")) if p))
+            forward_notification(event.get("title", ""), "\n".join(p for p in (event.get("message", ""), event.get("url")) if p), bool(event.get("critical")))
         if event.get("type") == "log" and isinstance(event.get("log"), dict):
             # Also in `docker logs`, so problems can be read without opening the page.
             entry = event["log"]
@@ -279,7 +279,7 @@ class UpdateCheck:
 UPDATES = UpdateCheck()
 
 
-def forward_notification(title, message):
+def forward_notification(title, message, critical=False):
     if not NOTIFY_URL:
         return
 
@@ -291,6 +291,8 @@ def forward_notification(title, message):
             else:  # ntfy and other plain-text webhooks
                 body = message.encode("utf-8")
                 headers = {"Title": title.encode("ascii", "replace").decode("ascii"), "Content-Type": "text/plain; charset=utf-8"}
+                if critical:
+                    headers["Priority"] = "urgent"
             request = urllib.request.Request(NOTIFY_URL, data=body, headers=headers, method="POST")
             urllib.request.urlopen(request, timeout=10).close()
         except Exception as exc:

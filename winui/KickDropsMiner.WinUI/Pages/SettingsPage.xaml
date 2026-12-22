@@ -182,11 +182,28 @@
                         <c:SettingRow Title="Ready-made replies"
                                       More="When someone mentions you in a chat, click the notification to answer. A ready-made reply is filled in for you; nothing is sent until you press Send.">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <TextBox x:Name="ReplyBox" Width="232" MaxLength="200" PlaceholderText="Be right there!" KeyDown="Reply_KeyDown" />
-                                <Button Click="ReplyAdd_Click" Content="Add" />
+                                <TextBox x:Name="ReplyBox" Tag="twitch_replies" Width="232" MaxLength="200" PlaceholderText="Be right there!" KeyDown="Text_KeyDown" />
+                                <Button Tag="twitch_replies" Click="TextAdd_Click" Content="Add" />
                             </StackPanel>
                         </c:SettingRow>
                         <c:WrapPanel x:Name="RepliesPanel" Margin="0,8" />
+                        <c:SettingRow Title="Words to tell me about"
+                                      More="You get a notification when someone types one of these words in the chat of a live channel you follow, at most once every 5 minutes per channel.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBox x:Name="WordBox" Tag="twitch_words" Width="232" MaxLength="60" PlaceholderText="giveaway" KeyDown="Text_KeyDown" />
+                                <Button Tag="twitch_words" Click="TextAdd_Click" Content="Add" />
+                            </StackPanel>
+                        </c:SettingRow>
+                        <c:WrapPanel x:Name="WordsPanel" Margin="0,8" />
+                        <c:SettingRow x:Name="DangerRow" Title="Danger words" Hint="Emergency alert"
+                                      More="An emergency alert when one of these words is said to you, or by the streamer or a moderator to everyone. Chat bots don't count. You also get one for a timeout or ban. Pushover repeats it every minute until you confirm, for up to 30 minutes, also on silent. Switch it per app under Notifications.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBox x:Name="DangerBox" Tag="twitch_danger_words" Width="170" MaxLength="60" PlaceholderText="lurkers" KeyDown="Text_KeyDown" />
+                                <Button Tag="twitch_danger_words" Click="TextAdd_Click" Content="Add" />
+                                <Button Click="DangerTest_Click" Content="Test" />
+                            </StackPanel>
+                        </c:SettingRow>
+                        <c:WrapPanel x:Name="DangerPanel" Margin="0,8" />
                         <c:SettingRow Title="Give to community goals" Hint="Spends your points"
                                       More="Some channels ask viewers to give points for a shared goal. This gives what the goal still needs, up to the channel's maximum per viewer, and that can be a lot of points.">
                             <ToggleSwitch x:Name="TwitchGoalsSwitch" Tag="twitch_community_goals" Style="{StaticResource RowSwitch}" Toggled="TwitchSwitch_Toggled" />

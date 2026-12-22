@@ -44,7 +44,7 @@ public static class Notifier
         _registered = false;
     }
 
-    public static void Show(string title, string message, string mention = "")
+    public static void Show(string title, string message, string mention = "", bool critical = false)
     {
         if (!_registered || !AppServices.State.Notifications)
         {
@@ -59,6 +59,10 @@ public static class Notifier
             if (mention.Length > 0)
             {
                 builder.AddArgument("mention", mention);
+            }
+            if (critical && AppNotificationBuilder.IsUrgentScenarioSupported())
+            {
+                builder.SetScenario(AppNotificationScenario.Urgent);
             }
             AppNotificationManager.Default.Show(builder.BuildNotification());
         }

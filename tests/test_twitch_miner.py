@@ -582,7 +582,7 @@ class OldMinerParityTests(unittest.TestCase):
         miner.on_notify = lambda *args: told.append(args)
         miner.on_mention = lambda *args: kept.append(args) or "id1"
         for _ in range(2):
-            miner._mention(":mantax!m@m.tmi.twitch.tv PRIVMSG #shroud :hey @miranov: hi!")
+            miner._chat_message(":mantax!m@m.tmi.twitch.tv PRIVMSG #shroud :hey @miranov: hi!")
         self.assertEqual([("twitch_mention", "mantax mentions you at shroud", "hey @miranov: hi!", "https://www.twitch.tv/shroud", "id1")], told)
         self.assertEqual([("mantax", "shroud", "hey @miranov: hi!")] * 2, kept)  # every one is kept
 

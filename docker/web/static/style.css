@@ -121,6 +121,8 @@ button.link { background: none; border: none; color: var(--accent); padding: 0 4
 .toast { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 6px;
   padding: 10px 14px; box-shadow: 0 6px 20px rgba(0,0,0,.18); max-width: 360px; }
 .toast b { display: block; }
+.toast.critical { border-color: var(--danger); border-left-color: var(--danger); }
+.toast.critical b { color: var(--danger); }
 
 @media (max-width: 760px) {
   body { flex-direction: column; }

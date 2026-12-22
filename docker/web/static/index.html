@@ -473,10 +473,20 @@
         <label class="set-row switch"><span class="set-label">Keep watch streaks<small>Watches new streams first</small></span><input type="checkbox" data-setting="twitch_watch_streaks"></label>
         <label class="set-row switch"><span class="set-label">Sit in chat of live channels<small>Only types when you reply</small></span><input type="checkbox" data-setting="twitch_chat"></label>
         <div class="set-row" data-more="When someone mentions you in a chat, tap the notification to answer. A ready-made reply is filled in for you; nothing is sent until you press Send.">
-          <div class="set-label"><label for="reply-add-input">Ready-made replies</label></div>
-          <div class="set-add"><input id="reply-add-input" maxlength="200" placeholder="Be right there!"><button id="reply-add">Add</button></div>
+          <div class="set-label"><label for="reply-input">Ready-made replies</label></div>
+          <div class="set-add"><input id="reply-input" maxlength="200" placeholder="Be right there!"><button id="reply-add">Add</button></div>
         </div>
         <div class="chips" id="replies"></div>
+        <div class="set-row" data-more="You get a notification when someone types one of these words in the chat of a live channel you follow, at most once every 5 minutes per channel.">
+          <div class="set-label"><label for="word-input">Words to tell me about</label></div>
+          <div class="set-add"><input id="word-input" maxlength="60" placeholder="giveaway"><button id="word-add">Add</button></div>
+        </div>
+        <div class="chips" id="words"></div>
+        <div class="set-row" data-more="An emergency alert when one of these words is said to you, or by the streamer or a moderator to everyone. Chat bots don't count. You also get one for a timeout or ban. Pushover repeats it every minute until you confirm, for up to 30 minutes, also on silent. Switch it per app under Notifications.">
+          <div class="set-label"><label for="danger-input">Danger words<small>Emergency alert</small></label></div>
+          <div class="set-add"><input id="danger-input" maxlength="60" placeholder="lurkers"><button id="danger-add">Add</button><button id="danger-test">Test</button></div>
+        </div>
+        <div class="chips" id="danger-words"></div>
         <label class="set-row switch" data-more="Some channels ask viewers to give points for a shared goal. This gives what the goal still needs, up to the channel's maximum per viewer, and that can be a lot of points."><span class="set-label">Give to community goals<small>Spends your points</small></span><input type="checkbox" data-setting="twitch_community_goals"></label>
         <div class="set-row"><div class="set-label">Predictions</div><button data-go="points/predictions">Open</button></div>
       </div>

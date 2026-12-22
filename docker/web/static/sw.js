@@ -15,14 +15,17 @@ self.addEventListener("push", (event) => {
     icon: "icon-192.png",
     badge: "icon-96.png",
     tag: data.tag,
+    // an emergency stays on screen until it is tapped (where the phone supports that)
+    ...(data.critical ? { requireInteraction: true, vibrate: [400, 150, 400, 150, 800] } : {}),
     data: { url: data.url || "./" },
   }));
 });
 
-// A tap on a notification opens the app (or brings it to the front), or its reply box for a chat mention.
+// A tap on a notification opens the app (or brings it to the front), its reply box for a chat mention, or the channel.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = new URL((event.notification.data && event.notification.data.url) || "./", self.registration.scope).href;
+  if (!url.startsWith(self.registration.scope)) { event.waitUntil(self.clients.openWindow(url)); return; }
   const mention = (/#mention\/(\w+)/.exec(url) || [])[1];
   event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
     for (const client of open) {
