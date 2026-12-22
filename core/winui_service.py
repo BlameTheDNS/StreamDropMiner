@@ -6,6 +6,7 @@ reward cases, farming, notifications); this module puts them together.
 from __future__ import annotations
 
 from core.service.common import *  # noqa: F401,F403  (re-exported for older imports and tests)
+from core.config import SETTINGS
 from core.service.accounts import AccountsMixin
 from core.service.queue import QueueMixin
 from core.service.reward_cases import RewardCasesMixin
@@ -22,6 +23,7 @@ from core.service.twitch import TwitchMixin
 from core.service.kick_subs import KickSubsMixin
 from core.service.checks import ChecksMixin
 from core.service.following import FollowingMixin
+from core.service.quiet import QuietMixin
 
 TWITCH_SWITCHES = ("twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks",
                    "twitch_chat", "twitch_predictions", "twitch_drops", "twitch_drops_all", "twitch_drops_followed_only")
@@ -34,7 +36,7 @@ TWITCH_DROP_MODES = {"off": (False, False, False), "followed": (True, False, Tru
 class WinUIBackend(
     AccountsMixin, QueueMixin, RewardCasesMixin, FarmMixin, ProgressMixin, CampaignsMixin, NotificationsMixin,
     PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin, TwitchMixin, KickSubsMixin, BackupsMixin, ChecksMixin,
-    FollowingMixin,
+    FollowingMixin, QuietMixin,
 ):
     """Small command service that owns queue workers outside any UI toolkit."""
 
@@ -96,6 +98,7 @@ class WinUIBackend(
         self._twitch_init()
         self._kick_subs_init()
         self._backups_init()
+        self._quiet_init()
 
     def handle(self, command, payload=None):
         payload = payload or {}
@@ -222,6 +225,9 @@ class WinUIBackend(
                     "notify_twitch": bool(getattr(self.config, "notify_twitch", True)),
                     "notify_batch_seconds": int(getattr(self.config, "notify_batch_seconds", 60)),
                     "notify_pwa_first": bool(getattr(self.config, "notify_pwa_first", False)),
+                    **{key: getattr(self.config, key, SETTINGS[key][0]) for key in ("quiet_hours", "quiet_from", "quiet_until", "quiet_emergency", "quiet_summary")},
+                    # so the page can say when the container's clock differs from yours
+                    "clock_offset": int(datetime.now().astimezone().utcoffset().total_seconds() // 60),
                     # Keys are never sent back to the screen; only whether they are set.
                     "discord_set": bool(getattr(self.config, "discord_webhook", "")),
                     "profile_account": getattr(self.config, "profile_account", ""),
@@ -252,7 +258,8 @@ class WinUIBackend(
     def update_settings(self, payload):
         with self._lock:
             for key in ("light_mode", "mute", "hide_player", "mini_player", "force_160p", "auto_start", "dark_mode",
-                        "parallel_accounts", "notifications", "notify_kick", "notify_twitch", "notify_pwa_first", "close_to_tray", "auto_claim_rewards", "farm_reward_cases"):
+                        "parallel_accounts", "notifications", "notify_kick", "notify_twitch", "notify_pwa_first", "quiet_hours", "quiet_summary",
+                        "close_to_tray", "auto_claim_rewards", "farm_reward_cases"):
                 if key in payload:
                     setattr(self.config, key, bool(payload[key]))
             for key in ("language", "chromedriver_path", "extension_path"):
@@ -302,6 +309,9 @@ class WinUIBackend(
             if isinstance(payload.get("twitch_bet"), dict):
                 from core.config import _bet
                 self.config.twitch_bet = _bet({**self.config.twitch_bet, **payload["twitch_bet"]})
+            for key in ("quiet_from", "quiet_until", "quiet_emergency"):
+                if key in payload:
+                    setattr(self.config, key, SETTINGS[key][1](payload[key]))
             if "notify_batch_seconds" in payload:
                 try:
                     self.config.notify_batch_seconds = max(0, min(900, int(payload["notify_batch_seconds"])))

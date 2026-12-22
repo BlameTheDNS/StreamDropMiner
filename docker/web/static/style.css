@@ -431,6 +431,8 @@ tr.clickable:hover { background: var(--surface-2); }
 .set-row > .set-label:first-child:last-child { flex: 1; }
 .set-row .row-buttons { margin: 0; }
 .set-row > input:not([type=checkbox]), .set-row > select { width: 300px; }
+.quiet-times { display: flex; align-items: center; gap: 8px; width: 300px; }
+.quiet-times input { flex: 1; min-width: 0; }
 .set-add { display: flex; gap: 8px; width: 300px; }
 .set-add input { flex: 1; min-width: 0; }
 .set-add button { min-width: 0; }
@@ -454,8 +456,8 @@ tr.clickable:hover { background: var(--surface-2); }
   .step + .step::before { content: "↓"; left: 18px; top: -11px; }
   .set-row { min-height: 52px; }
   .set-more { padding-right: 0; }
-  .set-row:has(> input:not([type=checkbox]), > select, > .set-add, > .row-buttons) { flex-wrap: wrap; }
-  .set-row > input:not([type=checkbox]), .set-row > select, .set-add { width: 100%; }
+  .set-row:has(> input:not([type=checkbox]), > select, > .set-add, > .quiet-times, > .row-buttons) { flex-wrap: wrap; }
+  .set-row > input:not([type=checkbox]), .set-row > select, .set-add, .quiet-times { width: 100%; }
 }
 
 /* Browse drops: one line per campaign, opening to its rewards */

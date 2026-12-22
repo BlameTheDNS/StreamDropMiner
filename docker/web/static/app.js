@@ -1531,6 +1531,14 @@ $("notify-batch").onchange = async () => {
   if (result.ok) toast("Saved", "Notifications");
 };
 document.querySelectorAll("[data-setting]").forEach((input) => { input.checked = !!settings[input.dataset.setting]; });
+  $("quiet-more").classList.toggle("hidden", !settings.quiet_hours);
+  for (const key of ["quiet_from", "quiet_until", "quiet_emergency"]) {
+    const input = $(key.replace("_", "-"));
+    if (document.activeElement !== input) input.value = settings[key] || "";
+  }
+  const offset = settings.clock_offset;  // the container's, in minutes; the browser counts the other way around
+  $("quiet-clock").textContent = offset !== undefined && offset !== -new Date().getTimezoneOffset()
+    ? `It's ${new Date(Date.now() + offset * 60000).toISOString().slice(11, 16)} in the container. Set TZ on it to your time zone.` : "";
   if (document.activeElement !== $("notify-batch")) $("notify-batch").value = String(settings.notify_batch_seconds ?? 60);
   const set = [settings.discord_set && "Discord", settings.pushover_set && "Pushover"].filter(Boolean);
   // Saved keys show as their first three characters, e.g. "uQi***".
@@ -1551,6 +1559,12 @@ document.querySelectorAll("[data-setting]").forEach((input) => { input.checked =
 }
 document.querySelectorAll("[data-setting]").forEach((input) =>
   input.addEventListener("change", () => command("update_settings", { [input.dataset.setting]: input.checked })));
+for (const key of ["quiet_from", "quiet_until", "quiet_emergency"]) {
+  const input = $(key.replace("_", "-"));
+  input.addEventListener("change", () => {
+    if (input.value && input.value !== state.settings?.[key]) command("update_settings", { [key]: input.value });
+  });
+}
 $("quality").onchange = () => command("update_settings", { stream_quality: $("quality").value });
 $("farm-channel").onchange = () => command("update_settings", { farm_channel: $("farm-channel").value.trim() });
 $("delete-finished").onclick = () => command("delete_finished");

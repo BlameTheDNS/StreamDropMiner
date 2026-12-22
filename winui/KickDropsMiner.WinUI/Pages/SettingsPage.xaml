@@ -222,6 +222,29 @@
                         <c:SettingRow Title="About Twitch">
                             <ToggleSwitch x:Name="NotifyTwitchSwitch" Tag="notify_twitch" Style="{StaticResource RowSwitch}" Toggled="NotifySite_Toggled" />
                         </c:SettingRow>
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Quiet hours" />
+                        <c:SettingRow Title="Quiet hours" Hint="No pop-ups, and nothing to Discord or Pushover">
+                            <ToggleSwitch x:Name="QuietSwitch" Tag="quiet_hours" Style="{StaticResource RowSwitch}" Toggled="NotifySite_Toggled" />
+                        </c:SettingRow>
+                        <StackPanel x:Name="QuietMore">
+                            <c:SettingRow Title="From and until">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <ComboBox x:Name="QuietFromBox" Tag="quiet_from" Width="136" AutomationProperties.Name="Quiet from" SelectionChanged="Quiet_TimeChanged" />
+                                    <TextBlock VerticalAlignment="Center" Text="to" />
+                                    <ComboBox x:Name="QuietUntilBox" Tag="quiet_until" Width="136" AutomationProperties.Name="Quiet until" SelectionChanged="Quiet_TimeChanged" />
+                                </StackPanel>
+                            </c:SettingRow>
+                            <c:SettingRow Title="Emergencies">
+                                <ComboBox x:Name="QuietEmergencyBox" Width="300" SelectionChanged="QuietEmergency_SelectionChanged">
+                                    <ComboBoxItem Content="Send once, no repeat" Tag="once" />
+                                    <ComboBoxItem Content="Repeat until I confirm" Tag="repeat" />
+                                    <ComboBoxItem Content="Wait until morning" Tag="morning" />
+                                </ComboBox>
+                            </c:SettingRow>
+                            <c:SettingRow Title="Morning summary" Hint="One message with what you missed">
+                                <ToggleSwitch x:Name="QuietSummarySwitch" Tag="quiet_summary" Style="{StaticResource RowSwitch}" Toggled="NotifySite_Toggled" />
+                            </c:SettingRow>
+                        </StackPanel>
                         <TextBlock Style="{StaticResource GroupTitle}" Text="What goes where" />
                         <Grid x:Name="NotifyGrid" ColumnSpacing="8" RowSpacing="2" />
                         <TextBlock Style="{StaticResource GroupTitle}" Text="Discord and Pushover" />

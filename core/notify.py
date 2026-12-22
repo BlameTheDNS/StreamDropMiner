@@ -31,9 +31,12 @@ def send_discord(webhook, title, message):
 
 
 def send_pushover(user_key, app_token, title, message, critical=False):
-    """critical: Pushover's emergency priority, which goes through silent mode and repeats until confirmed."""
+    """critical: Pushover's emergency priority, which goes through silent mode and repeats until confirmed.
+    "once": high priority, a single time."""
     fields = {"token": app_token.strip(), "user": user_key.strip(), "title": title[:250], "message": message[:1000] or title}
-    if critical:
+    if critical == "once":
+        fields.update(priority=1)
+    elif critical:
         fields.update(priority=2, retry=60, expire=1800)  # every minute, for at most half an hour
     body = urllib.parse.urlencode(fields).encode("utf-8")
     return _post(PUSHOVER_URL, body, "application/x-www-form-urlencoded")

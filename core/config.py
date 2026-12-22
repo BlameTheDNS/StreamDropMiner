@@ -74,6 +74,23 @@ def _texts(value, default=()):
     return out[:50]
 
 
+def _clock(default):
+    """A time of day as HH:MM."""
+    def read(value):
+        match = re.fullmatch(r"(\d{1,2}):(\d{2})", str(value or "").strip())
+        if match and int(match[1]) < 24 and int(match[2]) < 60:
+            return f"{int(match[1]):02d}:{match[2]}"
+        return default
+    return read
+
+
+QUIET_EMERGENCY = ("once", "repeat", "morning")
+
+
+def _quiet_emergency(value):
+    return value if value in QUIET_EMERGENCY else "once"
+
+
 def _replies(value):
     return _texts(value, REPLIES)
 
@@ -139,6 +156,11 @@ SETTINGS = {
     "show_in_viewer": (True, _flag),  # Docker: players stay on the screen the viewer shows
     "notify_pwa_first": (False, _flag),  # Discord/Pushover only when no installed app (PWA) got the push
     "notify_events": ({}, _event_table),  # {event: {channel: on}}; missing means on
+    "quiet_hours": (False, _flag),  # nothing to phones, Discord and Pushover between these times
+    "quiet_from": ("23:00", _clock("23:00")),
+    "quiet_until": ("08:00", _clock("08:00")),
+    "quiet_emergency": ("once", _quiet_emergency),  # an emergency then: once, repeat (as by day) or morning
+    "quiet_summary": (True, _flag),  # one message with what was missed when they end
     "auto_add_games": ([], _game_names),  # Kick games whose new drops are queued automatically
     "twitch_games": ([], _game_names),  # Twitch games whose campaigns are farmed without adding them
     "kick_drops": (True, _flag),  # off: only reward cases, the queue's drops wait
