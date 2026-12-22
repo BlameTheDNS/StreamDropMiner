@@ -160,7 +160,7 @@ SETTINGS = {
     "twitch_chat": (True, _flag),  # sit in chat without typing
     "twitch_replies": (REPLIES, _replies),  # ready-made replies to a mention
     "twitch_words": ([], _texts),  # tell me when one of these comes by in chat
-    "twitch_danger_words": (DANGER_WORDS, _danger),  # an emergency when said to you, or by a moderator
+    "twitch_danger_words": (DANGER_WORDS, _danger),  # an emergency when said together with your name
     "twitch_predictions": (True, _flag),
     "twitch_drops": (True, _flag),  # watch for Twitch drops on followed channels and claim them
     "twitch_drops_all": (False, _flag),  # also every other game's drops, on channels you don't follow

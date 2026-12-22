@@ -196,7 +196,7 @@
                         </c:SettingRow>
                         <c:WrapPanel x:Name="WordsPanel" Margin="0,8" />
                         <c:SettingRow x:Name="DangerRow" Title="Danger words" Hint="Emergency alert"
-                                      More="An emergency alert when one of these words is said to you, or by the streamer or a moderator to everyone. Chat bots don't count. You also get one for a timeout or ban. Pushover repeats it every minute until you confirm, for up to 30 minutes, also on silent. Switch it per app under Notifications.">
+                                      More="An emergency alert when one of these words is in a message with your name. You also get one for a timeout or ban. Pushover repeats it every minute until you confirm, for up to 30 minutes, also on silent. Switch it per app under Notifications.">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <TextBox x:Name="DangerBox" Tag="twitch_danger_words" Width="170" MaxLength="60" PlaceholderText="lurkers" KeyDown="Text_KeyDown" />
                                 <Button Tag="twitch_danger_words" Click="TextAdd_Click" Content="Add" />
