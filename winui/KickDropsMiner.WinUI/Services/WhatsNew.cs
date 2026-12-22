@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace KickDropsMiner_WinUI.Services;
 
-/// <summary>"What's new" after an update: the release notes shipped with the app, the newest open, older ones folded.</summary>
+/// <summary>"What's new" after an update: the release notes shipped with the app, the newest and all you haven't seen yet open, older ones folded.</summary>
 public static class WhatsNew
 {
     private static string SeenFile => Path.Combine(AppPaths.DataDir, "whats_new_seen.txt");
@@ -60,6 +60,19 @@ public static class WhatsNew
         return heading is { Success: true } ? $"{current} {heading.Groups[1].Value}" : current;
     }
 
+    /// <summary>Is this note newer than the version seen last? After a test build, that version's own notes count as new too.</summary>
+    private static bool Unseen(string version, string seen)
+    {
+        var note = Regex.Match(version, @"^\d+\.\d+\.\d+");
+        var last = Regex.Match(seen, @"^\d+\.\d+\.\d+");
+        if (!note.Success || !last.Success)
+        {
+            return false;
+        }
+        var order = Version.Parse(note.Value).CompareTo(Version.Parse(last.Value));
+        return order > 0 || (order == 0 && seen.Contains("-beta", StringComparison.Ordinal));
+    }
+
     /// <summary>Shows the dialog once per version (or always with force).</summary>
     public static async Task ShowAsync(XamlRoot root, bool force = false)
     {
@@ -102,7 +115,7 @@ public static class WhatsNew
             list.Children.Add(new Expander
             {
                 Header = version == current || version == $"{current} test builds" ? $"Version {version} (this version)" : $"Version {version}",
-                IsExpanded = i == 0,
+                IsExpanded = i == 0 || Unseen(version, seen),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Content = Render(text),

@@ -175,6 +175,11 @@ class PointsBackendTests(unittest.TestCase):
         self.assertEqual(["shroud", "enardo"], [c["channel"] for c in overview["channels"]])
         self.assertEqual(2_510_050 + 556_000, overview["total"])
         self.assertTrue(overview["chart"])
+        # 1 day: the last 24 hours in quarters, from the balance it started with to the balance now
+        day = self.backend.points_overview({"days": 1})["chart"]
+        self.assertAlmostEqual(24 * HOUR, day[-1][0] - day[0][0], delta=1000)
+        self.assertEqual(overview["total"], day[-1][1])
+        self.assertLess(day[0][1], day[-1][1])
         channel = self.backend.points_channel({"account": "miranov", "channel": "shroud", "days": 0})
         self.assertEqual(3, len(channel["series"]))
         self.assertEqual("streak", channel["events"][0][1])

@@ -1560,8 +1560,7 @@ $("delete-finished").onclick = () => command("delete_finished");
 
 // ---- Points (Twitch channel points) ------------------------------------------
 
-const HISTORY_RANGES = [["1 day", 1], ["3 days", 3]];  // on History only: the overview draws whole days
-const RANGES = [["7 days", 7], ["30 days", 30], ["90 days", 90], ["1 year", 365], ["All time", 0]];
+const RANGES = [["1 day", 1], ["3 days", 3], ["7 days", 7], ["30 days", 30], ["90 days", 90], ["1 year", 365], ["All time", 0]];
 const STRATEGIES = [
   ["SMART", "Smart", "Bets on the side most people pick, unless it's close: then on the side that pays out the most."],
   ["MOST_VOTED", "Most voted", "Bets on the side most people picked."],
@@ -1578,7 +1577,7 @@ const pointsRewards = {};  // "account|channel" -> twitch_rewards answer (or {lo
 let pointsTab = "channels";
 
 for (const id of ["pt-range", "ph-range"]) {
-  $(id).replaceChildren(...(id === "ph-range" ? [...HISTORY_RANGES, ...RANGES] : RANGES).map(([label, days]) => h("option", { value: days }, label)));
+  $(id).replaceChildren(...RANGES.map(([label, days]) => h("option", { value: days }, label)));
   $(id).value = "30";
 }
 const BET_FILTERS = [["NONE", "Always"], ["TOTAL_USERS", "Voters in total"], ["TOTAL_POINTS", "Points in total"],
@@ -2052,7 +2051,19 @@ function renderViewerSetting() {
 }
 
 // ---- what's new ---------------------------------------------------------------------
-// Shown once after each update (per browser); the newest version open, older ones folded.
+// Shown once after each update (per browser); the newest version and all you haven't seen yet open, older ones folded.
+
+// Is this note newer than the version seen last? After a test build, that version's own notes count as new too.
+function unseenNote(version, seen) {
+  const parts = (v) => {
+    const m = /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?/.exec(v || "");
+    return m && [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ? Number(m[4]) : Infinity];
+  };
+  const a = parts(version), b = parts(seen);
+  if (!a || !b) return false;
+  const i = a.findIndex((n, k) => n !== b[k]);
+  return i >= 0 && a[i] > b[i];
+}
 
 function markdownBlock(text) {
   const box = h("div", { class: "notes" });
@@ -2080,10 +2091,11 @@ async function showWhatsNew(force = false) {
   const full = String(info.version || "");
   const current = full.includes("-beta.") ? full : full.split("-")[0];
   if (!force && (!current || current === "dev" || localStorage.getItem("kdm-whats-new") === current)) return;
+  const seen = localStorage.getItem("kdm-whats-new") || "";
   let notes = [];
   try { notes = (await (await fetch("api/release-notes")).json()).notes || []; } catch { return; }
   if (!notes.length) return;
-  $("whats-new-body").replaceChildren(...notes.map((note, i) => h("details", { open: i === 0 ? "" : null },
+  $("whats-new-body").replaceChildren(...notes.map((note, i) => h("details", { open: i === 0 || unseenNote(note.version, seen) ? "" : null },
     h("summary", {}, `Version ${note.version}${note.version === current ? " (this version)" : ""}`),
     markdownBlock(note.text))));
   $("whats-new").classList.remove("hidden");
