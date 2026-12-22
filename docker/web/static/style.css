@@ -570,3 +570,36 @@ tr.clickable:hover { background: var(--surface-2); }
 .fw-open-row span { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .fw-open-row a { flex: none; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 6px 14px; text-decoration: none; }
 .fw-open-row a:hover { background: var(--surface-2); }
+
+/* Where to click to allow notifications */
+.nh { border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; margin: 0 0 12px; }
+.nh-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 12px; align-items: center; }
+.nh ol { margin: 0; padding-left: 20px; }
+.nh li { margin: 6px 0; }
+.nh-pic { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; font-size: 12.5px; user-select: none; }
+.nh-bar { display: flex; align-items: center; gap: 8px; padding: 9px 10px; background: var(--surface-2); }
+.nh-address { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nh-row { display: flex; align-items: center; gap: 8px; padding: 12px 10px; }
+.nh-row > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nh-n { flex: none; width: 18px; height: 18px; border-radius: 50%; background: #c42b1c; color: #fff; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+.nh-hit { flex: none; display: inline-flex; padding: 2px 5px; border: 2px solid #c42b1c; border-radius: 6px; }
+.nh-icon { display: inline-flex; }
+.nh-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.nh-over { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .87); color: #fff; padding: 12px 20px 24px; overflow: auto; }
+.nh-text { max-width: 380px; }
+.nh-text h2 { margin: 0 0 10px; font-size: 20px; color: #fff; }
+.nh-text ol { margin: 0 0 16px; padding-left: 20px; }
+.nh-text li { margin: 6px 0; }
+.nh-look { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.nh-look .nh-icon { padding: 5px 7px; border: 2px solid #fff; border-radius: 6px; }
+.nh-arrow { display: block; width: 32px; height: 64px; }
+.nh-arrow svg { width: 32px; height: 64px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.nh-up .nh-arrow { position: absolute; top: 8px; left: var(--x); transform: translateX(-50%); }
+.nh-up .nh-text { position: absolute; top: 84px; left: clamp(20px, calc(var(--x) - 16px), max(20px, calc(100% - 400px))); right: 20px; }
+.nh-down .nh-arrow { position: absolute; bottom: 12px; left: var(--x); transform: translateX(-50%) rotate(180deg); }
+.nh-down .nh-text { position: absolute; bottom: 92px; left: 20px; right: 20px; margin: 0 auto; }
+.nh-left .nh-arrow { position: absolute; top: 60px; left: 490px; transform: rotate(-90deg); }
+.nh-left .nh-text { position: absolute; top: 62px; left: 560px; right: 20px; }
+.nh-low { display: flex; align-items: flex-end; justify-content: center; }
+.nh-center { display: flex; align-items: center; justify-content: center; }
+.nh-card { width: min(640px, 100%); background: var(--surface); color: var(--text); border-radius: 8px; padding: 16px; }
