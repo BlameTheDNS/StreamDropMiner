@@ -368,6 +368,17 @@ class DropTests(unittest.TestCase):
         self.assertEqual([([miner._history_entry({"id": "old1", "name": "Old skin", "image": "", "game": "Rust",
                                                    "at": "2026-11-01"})], True)], out["claimed"])
 
+    def test_new_claims_on_twitch_reach_the_history_on_the_next_check(self):
+        client = DropClient([])
+        miner, out = self.miner(client)
+        miner._sync_drops()
+        miner._sync_drops()
+        self.assertEqual(1, len(out["claimed"]))
+        client.drop_inventory = lambda: ({}, [{"id": "old1", "name": "Old skin", "image": "", "game": "Rust", "at": a}
+                                              for a in ("2026-11-01", "2026-12-28")])
+        miner._sync_drops()
+        self.assertEqual(["2026-12-28"], [e["claimed_at"] for e in out["claimed"][1][0]])
+
     def test_claimed_rewards_take_names_and_pictures_from_their_campaign(self):
         rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
         rust["game_image"] = "https://x.test/box-{width}x{height}.jpg"

@@ -2,7 +2,7 @@
 // StreamDrop Miner web interface: talks to docker/web/server.py.
 
 const $ = (id) => document.getElementById(id);
-let dropsTab = "kick";
+let dropsTab = "overview";
 let state = { items: [], accounts: [], settings: {}, reward_cases: [] };
 let rewardHistory = [];
 let dropHistory = [];
@@ -73,7 +73,7 @@ const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyV
 let routeReady = false, routing = false, currentPage = "main";
 function pageHash() {
   const tab = {
-    drops: dropsTab === "kick" ? "" : dropsTab, points: pointsTab === "channels" ? "" : pointsTab,
+    drops: dropsTab === "overview" ? "" : dropsTab, points: pointsTab === "channels" ? "" : pointsTab,
     subs: subsTab === "active" ? "" : subsTab, rewards: rewardsTab === "drops" ? "" : rewardsTab,
     logs: logTab, following: following.site === "kick" ? "" : following.site, settings: settingsPath(),
   }[currentPage];
@@ -87,7 +87,7 @@ function syncHash() {
 function route(hash) {
   routing = true;
   // from the address, no tab means the first tab (a click on the menu keeps the last one)
-  const first = { drops: "kick", points: "channels", subs: "active", rewards: "drops", logs: "all", following: "kick", settings: "kick" };
+  const first = { drops: "overview", points: "channels", subs: "active", rewards: "drops", logs: "all", following: "kick", settings: "kick" };
   const mention = /^#mention\/(\w+)$/.exec(hash || "");  // a tapped notification
   if (mention) { openReply(mention[1]); hash = `#${currentPage}`; }
   let page = String(hash || "").replace(/^#/, "") || "main";
@@ -563,11 +563,14 @@ async function refreshDrops() {
 }
 
 async function openDrops() {
+  loadDrops();
+  if (dropsTab === "overview") loadTwitchDrops(Date.now() - lastTwitchFetch > 60_000);
   if (!campaigns.length) await loadCachedDrops();
   if (Date.now() - lastDropsFetch > 60_000) refreshDrops();
 }
 
 $("drops-refresh").onclick = refreshDrops;
+$("overview-refresh").onclick = () => { refreshDrops(); loadTwitchDrops(true); loadDrops(); };
 
 // Kick gives some images as a path on its image server.
 const imageUrl = (url) => (!url ? "" : /^https?:/.test(url) ? url : `https://ext.cdn.kick.com/${url.replace(/^\/+/, "")}`);
@@ -639,6 +642,15 @@ function kickRewardLines(c) {
     note: r.claimed ? "Claimed" : `${r.minutes} min`, done: r.claimed }));
 }
 
+const kickAddButton = (c) => h("button", {
+  onclick: async (event) => {
+    event.preventDefault();
+    event.target.disabled = true;
+    const result = await command("add_campaign", { campaign: c.raw || c, account_id: $("drops-account").value || null });
+    if (result.ok) toast("Added", c.name); else event.target.disabled = false;
+  },
+}, "Add");
+
 function kickRow(c) {
   const kind = campaignKind(c);
   const rewards = kickRewards(c), claimed = rewards.filter((r) => r.claimed).length;
@@ -648,14 +660,7 @@ function kickRow(c) {
     key: `kick:${c.id || c.name}`, image: imageUrl(c.reward_image || c.game_image), title: c.name, dim: kind === "ended",
     meta: [c.game, claimed && c.status !== "claimed" ? `${claimed} of ${plural(rewards.length, "reward")} claimed` : plural(rewards.length, "reward"),
       watching?.creator ? `on ${watching.creator}` : "", kind === "ended" ? `ended ${shortDate(c.ends_at)}` : c.ends_at ? `ends ${shortDate(c.ends_at)}` : ""],
-    action: kind === "ended" || c.status === "claimed" || queued.length ? null : h("button", {
-      onclick: async (event) => {
-        event.preventDefault();
-        event.target.disabled = true;
-        const result = await command("add_campaign", { campaign: c.raw || c, account_id: $("drops-account").value || null });
-        if (result.ok) toast("Added", c.name); else event.target.disabled = false;
-      },
-    }, "Add"),
+    action: kind === "ended" || c.status === "claimed" || queued.length ? null : kickAddButton(c),
     more: [...kickRewardLines(c), h("p", { class: "muted small" }, `Channels: ${c.channels || "any stream in the category"}`)],
   });
 }
@@ -695,6 +700,7 @@ let campaignsDrawnFor = "";
 const queueMark = () => (state.items || []).map((i) => `${i.drop}|${i.status === "Watching" ? i.creator || "on" : ""}`).join("\n");
 function followQueue() {
   if (currentPage === "drops" && campaigns.length && queueMark() !== campaignsDrawnFor) renderCampaigns();
+  else renderOverview();
 }
 
 function renderCampaigns() {
@@ -712,6 +718,7 @@ function renderCampaigns() {
     ["claimed", "Claimed", campaigns.filter((c) => campaignKind(c) === "active" && claimed(c)).map(kickRow), true],
     ["ended", "Ended", campaigns.filter((c) => campaignKind(c) === "ended").map(kickRow), true],
   ]));
+  renderOverview();
 }
 
 // ---- Twitch drops ---------------------------------------------------------------
@@ -763,16 +770,18 @@ function twitchStatus(text) {
 }
 
 function showDropsTab(tab) {
-  if (!document.querySelector(`#drops-tabs [data-dtab="${tab}"]`)) tab = "kick";
+  if (!document.querySelector(`#drops-tabs [data-dtab="${tab}"]`)) tab = "overview";
   dropsTab = tab;
   document.querySelectorAll("#drops-tabs [data-dtab]").forEach((b) => {
     b.classList.toggle("active", b.dataset.dtab === tab);
     b.setAttribute("aria-selected", b.dataset.dtab === tab ? "true" : "false");
   });
   document.querySelectorAll("[data-dpanel]").forEach((p) => p.classList.toggle("hidden", p.dataset.dpanel !== tab));
+  $("drops-overview-tools").classList.toggle("hidden", tab !== "overview");
   $("drops-kick-tools").classList.toggle("hidden", tab !== "kick");
   $("drops-twitch-tools").classList.toggle("hidden", tab !== "twitch");
-  $("drops-status").textContent = tab === "kick" ? (campaigns.length ? `${campaigns.length} campaigns.` : "Kick drop campaigns.") : "";
+  $("drops-status").textContent = tab === "kick" ? (campaigns.length ? `${campaigns.length} campaigns.` : "Kick drop campaigns.") : tab === "overview" ? "What matters now on Kick and Twitch." : "";
+  renderOverview();
   if (tab === "twitch") {
     twitchAccountOptions();
     // like Kick: show the saved list at once, and check Twitch when that's over a minute ago
@@ -781,7 +790,7 @@ function showDropsTab(tab) {
   syncHash();
 }
 document.querySelectorAll("#drops-tabs [data-dtab]").forEach((b) => b.addEventListener("click", () => showDropsTab(b.dataset.dtab)));
-showDropsTab("kick");
+showDropsTab("overview");
 setTimeout(loadTwitchDrops, 500);
 
 const boxArt = (url) => String(url || "").replace("{width}", "144").replace("{height}", "192");
@@ -861,7 +870,98 @@ function twitchAddButton(c, kind) {
   }, added ? "Remove" : upcoming ? "Add for later" : c.priority > 0 ? "Put first" : "Add");
 }
 
+const twitchEnded = (c) => Date.parse(c.ends_at) <= Date.now();
+const readyRewards = (c) => c.drops.filter((d) => isOpen(d) && d.current >= d.required).length;
+
+// Each Twitch campaign lands in the first group that fits.
+function twitchPlace(c) {
+  if (!c.drops.length) return "other";  // Twitch shared no details
+  if (c.upcoming || Date.parse(c.starts_at) > Date.now()) return "upcoming";
+  const [status, kind] = twitchCampaignStatus(c);
+  // what's left needs a sub: nothing more to do by watching
+  if (kind === "claimed" || (!c.drops.some(isOpen) && c.drops.some((d) => d.claimed))) return "claimed";
+  if (c.watching || status === "Claiming…") return "now";
+  if (kind === "warn") return "link";
+  if (!c.drops.some(isOpen)) return "other";
+  return c.priority > 0 && c.wanted !== false ? "next" : "free";
+}
+
+// ---- Browse drops, Overview: only what matters now; everything else is on the Kick and Twitch tabs.
+
+const WEEK = 7 * 864e5;
+const endsLabel = (when) => {
+  const days = Math.round((new Date(when).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+  return days <= 0 ? "ends today" : days === 1 ? "ends tomorrow" : `ends ${shortDate(when)}`;
+};
+
+function overviewRow({ site, title, note, percent = null, action = null, go }) {
+  return h("div", { class: "ov-row" }, h("span", { class: `ov-dot ${site}`, role: "img", "aria-label": site === "twitch" ? "Twitch" : "Kick" }),
+    h("a", { class: "ov-text", href: `#${go}`, "data-go": go }, h("b", {}, title), " ", h("small", {}, note)),
+    percent === null ? null : bar(percent, cssVar(site === "twitch" ? "--twitch" : "--drop")), action);
+}
+
+function renderOverview() {
+  if (currentPage !== "drops" || dropsTab !== "overview") return;
+  const now = [], waiting = [], ending = [];
+  for (const i of state.items || []) {
+    if (i.status !== "Watching" || i.is_reward_case || isFarm(i)) continue;
+    const left = Math.max(0, i.target_seconds - i.watched_seconds);
+    now.push(overviewRow({ site: "kick", title: i.game || kickName(i), go: "drops/kick",
+      note: [i.creator ? `on ${i.creator}` : "", i.target_seconds ? `${clock(left)} left` : ""].filter(Boolean).join(", "),
+      percent: i.target_seconds ? i.watched_seconds * 100 / i.target_seconds : null }));
+  }
+  const soon = (c) => Date.parse(c.ends_at) > Date.now() && Date.parse(c.ends_at) - Date.now() < WEEK;
+  for (const c of campaigns) {
+    if (campaignKind(c) !== "active" || c.status === "claimed" || !soon(c)) continue;
+    if (queueItems(c).some((i) => i.status === "Watching")) continue;
+    const queued = queueItems(c).length > 0;
+    ending.push([c.ends_at, overviewRow({ site: "kick", title: c.name, go: "drops/kick",
+      note: [c.game, endsLabel(c.ends_at), queued ? "in your queue" : ""].filter(Boolean).join(" · "), action: queued ? null : kickAddButton(c) })]);
+  }
+  const many = twitchDrops.length > 1;
+  for (const account of twitchDrops) {
+    for (const c of account.campaigns || []) {
+      if (twitchEnded(c)) continue;
+      const place = twitchPlace(c), who = many ? account.login : "", ready = readyRewards(c);
+      if (place === "now") {
+        const next = c.drops.filter(isOpen).find((d) => d.current < d.required);
+        now.push(overviewRow({ site: "twitch", title: c.game || c.name, go: "drops/twitch",
+          note: [c.watching ? `on ${c.watching}` : "", next ? `${clock((next.required - next.current) * 60)} left` : "claiming", who].filter(Boolean).join(", "),
+          percent: next ? next.current * 100 / next.required : 100 }));
+      } else if (place === "link" && ready) {
+        waiting.push(overviewRow({ site: "twitch", title: c.name, go: "drops/twitch",
+          note: [c.game, `${plural(ready, "reward")} ready, link your account`, who].filter(Boolean).join(" · "),
+          action: c.link_url ? h("a", { class: "button", href: c.link_url, target: "_blank", rel: "noopener" }, "Link account") : null }));
+      } else if ((place === "next" || place === "free") && soon(c)) {
+        ending.push([c.ends_at, overviewRow({ site: "twitch", title: c.name, go: "drops/twitch",
+          note: [c.game, endsLabel(c.ends_at), place === "next" ? "up next" : "", who].filter(Boolean).join(" · "),
+          action: place === "free" ? twitchAddButton(c, "") : null })]);
+      }
+    }
+  }
+  ending.sort((a, b) => Date.parse(a[0]) - Date.parse(b[0]));
+  const month = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+  const claimed = dropHistory.filter((d) => d.claimed_at).sort((a, b) => Date.parse(b.claimed_at) - Date.parse(a.claimed_at));
+  $("ov-now").textContent = now.length;
+  $("ov-ending").textContent = ending.length;
+  $("ov-waiting").textContent = waiting.length;
+  $("ov-claimed").textContent = claimed.filter((d) => Date.parse(d.claimed_at) >= month).length;
+  const block = (title, rows, more = null) => (rows.length ? [h("h2", { class: "group-title" }, title), h("div", {}, ...rows), more] : []);
+  const link = (go, text) => h("p", {}, h("a", { href: `#${go}`, "data-go": go }, text));
+  const nodes = [
+    ...block("Farming now", now),
+    ...block("Waiting for you", waiting),
+    ...block("Ending soon", ending.slice(0, 5).map(([, row]) => row),
+      ending.length > 5 ? h("p", { class: "muted small" }, `${ending.length - 5} more on the Kick and Twitch tabs.`) : null),
+    ...block("Latest claimed", claimed.slice(0, 5).map((d) => overviewRow({ site: d.platform === "twitch" ? "twitch" : "kick", title: d.reward || "Reward",
+      note: [d.game, dropTime(d.claimed_at, d)].filter(Boolean).join(" · "), go: "rewards/drops" })),
+      link("rewards/drops", `All ${dropHistory.length} claimed drops`)),
+  ].filter(Boolean);
+  $("overview").replaceChildren(...(nodes.length ? nodes : [h("p", { class: "empty muted" }, "Nothing going on right now. The Kick and Twitch tabs have every campaign.")]));
+}
+
 function renderTwitchCampaigns() {
+  renderOverview();
   const signedIn = (state.twitch_accounts || []).length;
   const pick = $("twitch-drops-account").value;
   const shown = twitchDrops.filter((a) => !pick || a.login === pick);
@@ -870,31 +970,18 @@ function renderTwitchCampaigns() {
   $("twitch-drops-note").textContent = !signedIn
     ? "Add a Twitch account on the Accounts page to see its drops."
     : "Farmed and claimed by themselves. Put first moves a campaign to the front; the full order is on the Dashboard.";
-  const now = Date.now();
-  const upcoming = (c) => c.upcoming || Date.parse(c.starts_at) > now;
-  const ended = (c) => Date.parse(c.ends_at) <= now;
-  const claimed = (c) => twitchCampaignStatus(c)[1] === "claimed";
+  const ended = twitchEnded;
   const byEnd = (a, b) => String(a[0].ends_at || "9999").localeCompare(String(b[0].ends_at || "9999"));
   const byStart = (a, b) => String(a[0].starts_at).localeCompare(String(b[0].starts_at));
   const byOrder = (a, b) => a[0].priority - b[0].priority || byEnd(a, b);
-  // Each campaign lands in the first group that fits.
-  const place = (c) => {
-    if (!c.drops.length) return "other";  // Twitch shared no details
-    if (upcoming(c)) return "upcoming";
-    if (claimed(c)) return "claimed";
-    if (c.watching || twitchCampaignStatus(c)[0] === "Claiming…") return "now";
-    if (twitchCampaignStatus(c)[1] === "warn") return "link";
-    if (!c.drops.some(isOpen)) return "other";
-    return c.priority > 0 && c.wanted !== false ? "next" : "free";
-  };
   const placed = { now: [], next: [], free: [], link: [], upcoming: [], claimed: [], other: [] };
-  for (const entry of list) if (!ended(entry[0])) placed[place(entry[0])].push(entry);
+  for (const entry of list) if (!ended(entry[0])) placed[twitchPlace(entry[0])].push(entry);
   placed.upcoming.sort(byStart);
   for (const key of ["now", "next"]) placed[key].sort(byOrder);
   for (const key of ["free", "link", "claimed", "other"]) placed[key].sort(byEnd);
   const rows = (key) => placed[key].map(([c, account]) => twitchDropRow(c, account));
   // watched to the end, but Twitch only hands it out once the account is linked
-  const waiting = placed.link.filter(([c]) => c.drops.some((d) => isOpen(d) && d.current >= d.required)).length;
+  const waiting = placed.link.filter(([c]) => readyRewards(c)).length;
   const groups = [
     ["tw-now", "Farming now", rows("now"), false],
     ["tw-next", "Up next", rows("next"), false],
@@ -1028,7 +1115,7 @@ showRewardsTab("drops");
 
 async function loadDrops() {
   const result = await command("drop_history");
-  if (result.history) { dropHistory = result.history; renderDrops(); renderToday(); }
+  if (result.history) { dropHistory = result.history; renderDrops(); renderToday(); renderOverview(); }
 }
 ["df-platform", "df-game", "df-account"].forEach((id) => $(id).addEventListener("change", renderDropRows));
 $("df-search").addEventListener("input", renderDropRows);
@@ -2003,7 +2090,7 @@ function connect() {
       case "log_history": showLogHistory(event.logs || []); break;
       case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message, event.mention, event.critical); break;
       case "reward_history": rewardHistory = event.history || []; renderHistory(); renderToday(); break;
-      case "drop_history": dropHistory = event.history || []; renderDrops(); renderToday(); break;
+      case "drop_history": dropHistory = event.history || []; renderDrops(); renderToday(); renderOverview(); break;
       case "twitch_drops": loadTwitchDrops(); break;
       case "points": pointsTodaySoon(); if (!$("page-points").classList.contains("hidden")) loadPoints(); break;
       case "subscriptions": if (!$("page-subs").classList.contains("hidden")) loadSubs(); break;

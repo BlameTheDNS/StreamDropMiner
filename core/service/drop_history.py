@@ -3,7 +3,8 @@
 from .common import *  # noqa: F401,F403
 
 DROP_HISTORY_FILE = os.path.join(DATA_DIR, "drop_history.json")
-DROP_HISTORY_LIMIT = 2000
+DROP_HISTORY_LIMIT = 5000
+SAME_CLAIM_SECONDS = 10 * 60  # Twitch's time and ours for one claim are never further apart
 
 
 def claimed_rewards(progress):
@@ -16,6 +17,30 @@ def claimed_rewards(progress):
             if isinstance(reward, dict) and reward.get("id") and reward.get("claimed"):
                 found.append((campaign, reward))
     return found
+
+
+def _seconds(text):
+    try:
+        at = datetime.fromisoformat(str(text or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def _base_key(entry):
+    """Twitch rows are twitch|login|reward, plus |time for a reward you got again."""
+    key = str(entry.get("key") or "")
+    return "|".join(key.split("|")[:3]) if key.startswith("twitch|") else key
+
+
+def _same_claim(rows, entry):
+    """The saved row for this very claim: Twitch gives out the same reward more than once."""
+    at = _seconds(entry.get("claimed_at"))
+    for row in rows:
+        saved = _seconds(row.get("claimed_at"))
+        if entry.get("platform") != "twitch" or at is None or saved is None or abs(at - saved) <= SAME_CLAIM_SECONDS:
+            return row
+    return None
 
 
 class DropHistoryMixin:
@@ -106,14 +131,25 @@ class DropHistoryMixin:
     def _add_drop_entries(self, entries):
         """Add ready-made entries (Twitch, imports) once each by key. Returns how many were new."""
         with self._lock:
-            known = {entry.get("key"): entry for entry in self._drop_history}
-            added = [e for e in entries if e.get("key") and e["key"] not in known]
+            known = {}
+            for row in self._drop_history:
+                known.setdefault(_base_key(row), []).append(row)
+            added, again = [], []
+            for e in entries:
+                if not e.get("key"):
+                    continue
+                rows = known.setdefault(_base_key(e), [])
+                old = _same_claim(rows, e)
+                if old is not None:
+                    again.append((old, e))
+                    continue
+                if rows:
+                    e = dict(e, key=f"{_base_key(e)}|{e['claimed_at']}")
+                rows.append(e)
+                added.append(e)
             # A row saved bare (Twitch lists old claims with only a short name) gets the full details later.
             improved = False
-            for e in entries:
-                old = known.get(e.get("key"))
-                if old is None:
-                    continue
+            for old, e in again:
                 bare = not old.get("campaign_id") and e.get("campaign_id")
                 for field, value in e.items():
                     if field in ("key", "claimed_at", "by_miner") or not value:

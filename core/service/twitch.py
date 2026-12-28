@@ -491,12 +491,22 @@ class TwitchMixin:
     def _with_claimed(self, snapshot):
         """The snapshot plus running campaigns Twitch doesn't list any more because you have everything,
         from the drop history."""
-        listed = {c.get("id") for c in snapshot.get("campaigns") or []}
+        # Twitch keeps some finished campaigns on the list, but without their rewards
+        empty = {c["id"]: c for c in snapshot.get("campaigns") or [] if c.get("id") and c.get("drops") == []}
+        listed = {c.get("id") for c in snapshot.get("campaigns") or []} - set(empty)
         now = datetime.now(timezone.utc).isoformat()[:19]
+        history = [e for e in list(getattr(self, "_drop_history", None) or [])
+                   if e.get("account_id") == f"twitch:{snapshot.get('login')}"]
+        got = self._rewards_of_empty(empty, history)
+        filled = {}
+        for cid, entries in got.items():
+            c = empty[cid]
+            art = next((e.get("game_image") or e.get("image") for e in entries if e.get("game_image") or e.get("image")), "")
+            filled[cid] = dict(c, game_image=c.get("game_image") or art, drops=[self._claimed_drop(e) for e in entries])
         gone = {}
-        for e in list(getattr(self, "_drop_history", None) or []):
+        for e in history:
             cid = e.get("campaign_id")
-            if (not cid or cid in listed or e.get("account_id") != f"twitch:{snapshot.get('login')}"
+            if (not cid or cid in empty or cid in listed
                     or str(e.get("campaign_ends_at") or "")[:19] <= now):
                 continue
             c = gone.setdefault(cid, {
@@ -505,10 +515,41 @@ class TwitchMixin:
                 "ends_at": e["campaign_ends_at"], "connected": True, "link_url": "", "allowed": None, "drops": [],
                 "watching": "", "wanted": False, "anywhere": False, "added": False, "priority": 0, "cares": False,
                 "upcoming": False})
-            c["drops"].append({"id": e.get("key") or "", "name": e.get("reward") or "", "required": 0, "subs": 0,
-                               "current": 0, "claimed": True, "instance_id": "",
-                               "benefits": [{"id": "", "name": e.get("reward") or "", "image": e.get("image") or ""}]})
-        return dict(snapshot, campaigns=list(snapshot.get("campaigns") or []) + list(gone.values())) if gone else snapshot
+            c["drops"].append(self._claimed_drop(e))
+        if not gone and not filled:
+            return snapshot
+        return dict(snapshot, campaigns=[filled.get(c.get("id"), c) for c in snapshot.get("campaigns") or []]
+                    + list(gone.values()))
+
+    @staticmethod
+    def _claimed_drop(e):
+        return {"id": e.get("key") or "", "name": e.get("reward") or "", "required": 0, "subs": 0, "current": 0,
+                "claimed": True, "instance_id": "",
+                "benefits": [{"id": "", "name": e.get("reward") or "", "image": e.get("image") or ""}]}
+
+    @staticmethod
+    def _rewards_of_empty(empty, history):
+        """{campaign id: [history rows]}: what you got from the campaigns Twitch lists without rewards.
+        A campaign you're still busy with has its rewards listed, so one of these with a claim is done.
+        Older rows don't say which campaign they're from: then the name or the game, and the date, tell."""
+        def fold(text):
+            return " ".join(str(text or "").casefold().split())
+
+        got = {}
+        for e in sorted(history, key=lambda e: str(e.get("claimed_at") or "")):
+            if e.get("campaign_id"):
+                if e["campaign_id"] in empty:
+                    got.setdefault(e["campaign_id"], []).append(e)
+                continue
+            at = str(e.get("claimed_at") or "")[:19]
+            running = [c for c in empty.values() if at and c.get("starts_at")
+                       and c["starts_at"][:19] <= at and (not c.get("ends_at") or at < c["ends_at"][:19])]
+            fits = ([c for c in running if fold(c.get("name")) == fold(e.get("reward"))]
+                    or [c for c in running if e.get("game") and fold(c.get("game")) == fold(e["game"])])
+            if fits:
+                best = min(fits, key=lambda c: c["id"] in got)  # one without anything yet goes first
+                got.setdefault(best["id"], []).append(e)
+        return got
 
     def _twitch_points(self, account, channel, balance, reason, event):
         self.add_points(account, channel, balance, reason, event)

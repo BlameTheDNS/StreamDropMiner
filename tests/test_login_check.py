@@ -132,6 +132,26 @@ class ClaimedTests(unittest.TestCase):
         self.assertEqual(["c1", "c9"], [c["id"] for c in shown["campaigns"]])
         self.assertTrue(shown["campaigns"][1]["drops"][0]["claimed"])
 
+    def test_campaigns_without_rewards_are_claimed_when_you_got_something(self):
+        app = TwitchMixin()
+        app._lock = threading.RLock()
+
+        def empty(cid, name, game, starts="2026-12-15T00:00:00Z"):
+            return {"id": cid, "name": name, "game": game, "starts_at": starts, "ends_at": FAR, "drops": []}
+
+        def got(reward, game, at):
+            return {"key": reward, "account_id": "twitch:dutch", "reward": reward, "game": game, "claimed_at": at,
+                    "image": "x.png"}
+
+        app._drop_history = [got("Rustmas 2026", "Rust", "2026-12-22T10:00:00Z"), got("Snowman AR", "Rust", "2026-12-18T10:00:00Z"),
+                             got("Cuddly Seafoam Grrgle", "", "2026-12-19T10:00:00Z"), got("Old skin", "Minecraft", "2026-10-01T10:00:00Z")]
+        shown = app._with_claimed({"login": "dutch", "campaigns": [
+            empty("r1", "Rustmas 2026", "Rust"), empty("r2", "Rustmas 2026", "Rust", "2026-12-20T00:00:00Z"),
+            empty("w", "Cuddly Seafoam Grrgle", "World of Warcraft"), empty("m", "Snowball Showdown", "Minecraft")]})
+        self.assertEqual([["Snowman AR"], ["Rustmas 2026"], ["Cuddly Seafoam Grrgle"], []],
+                         [[d["name"] for d in c["drops"]] for c in shown["campaigns"]])
+        self.assertEqual("x.png", shown["campaigns"][0]["game_image"])
+
 
 if __name__ == "__main__":
     unittest.main()

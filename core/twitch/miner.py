@@ -292,7 +292,7 @@ class TwitchMiner:
         self.searching = False  # Start queue pressed: looking for the drop channel
         self._said = set()
         self._claim_said = {}  # drop id -> last thing logged about its claim
-        self._history_synced = False
+        self._history_seen = set()  # (reward id, when) already handed to the drop history
         self._drops_synced = ""
         self._drops_error = ""
         self._drops_summary = ""
@@ -1105,10 +1105,13 @@ class TwitchMiner:
             self.campaigns = fresh
             self._drops_synced = datetime.now(timezone.utc).isoformat()
         self._target_at = 0  # pick the drop channel again now that the campaigns are known
-        if claimed and not self._history_synced:
-            self._history_synced = True
+        new = [e for e in claimed if (e["id"], e["at"]) not in self._history_seen]
+        if new:
+            if not self._history_seen:
+                self._log(f"[{self.login}] Twitch lists {len(new)} claimed drops.")
+            self._history_seen.update((e["id"], e["at"]) for e in new)
             benefits = {b["id"]: (c, b) for c in campaigns for d in c["drops"] for b in d["benefits"] if b["id"]}
-            self.on_claimed([self._history_entry(e, benefits) for e in claimed], True)
+            self.on_claimed([self._history_entry(e, benefits) for e in new], True)
         for c in fresh.values():
             if not c["connected"] and open_drops(c) and c["id"] not in self._said and self._wants_game(c, settings):
                 self._said.add(c["id"])

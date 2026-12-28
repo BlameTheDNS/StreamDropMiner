@@ -37,6 +37,10 @@ public sealed partial class AboutPage : Page
             {
                 RenderKick();
             }
+            else if (OnOverview && ++_ticks % 15 == 0)
+            {
+                RenderOverview();  // the time left
+            }
         };
         _follow.Start();
         AppServices.Bridge.EventReceived += Bridge_EventReceived;
@@ -48,6 +52,15 @@ public sealed partial class AboutPage : Page
             AppServices.State.PageEvent -= State_PageEvent;
         };
         _ = AutoRefreshAsync();
+        _ = LoadOverviewAsync();
+    }
+
+    private int _ticks;
+
+    private async Task LoadOverviewAsync()
+    {
+        await Task.WhenAll(AppServices.State.LoadTwitchDropsAsync(), AppServices.State.LoadDropHistoryAsync());
+        RenderOverview();
     }
 
     private void FollowTheme()
@@ -62,13 +75,17 @@ public sealed partial class AboutPage : Page
     }
 
     private bool OnTwitch => (PlatformBar.SelectedItem?.Tag as string) == "twitch";
+    private bool OnKick => (PlatformBar.SelectedItem?.Tag as string) == "kick";
+    private bool OnOverview => !OnTwitch && !OnKick;
 
     private void PlatformBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         static Visibility Shown(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
-        KickPanel.Visibility = AccountPicker.Visibility = Shown(!OnTwitch);
+        OverviewPanel.Visibility = Shown(OnOverview);
+        KickPanel.Visibility = AccountPicker.Visibility = Shown(OnKick);
         TwitchPanel.Visibility = TwitchAccountPicker.Visibility = TwitchNote.Visibility = Shown(OnTwitch);
-        StatusText.Text = _kickStatus;
+        StatusText.Text = OnOverview ? "What matters now on Kick and Twitch." : _kickStatus;
+        RenderOverview();
         LoadProgress.IsActive = _fetching && !OnTwitch;
         if (OnTwitch)
         {
@@ -79,7 +96,12 @@ public sealed partial class AboutPage : Page
 
     private async void Refresh_Click(object sender, RoutedEventArgs e)
     {
-        if (OnTwitch)
+        if (OnOverview)
+        {
+            await Task.WhenAll(RefreshKickAsync(), AppServices.State.LoadTwitchDropsAsync(refresh: true), AppServices.State.LoadDropHistoryAsync());
+            RenderOverview();
+        }
+        else if (OnTwitch)
         {
             await AppServices.State.LoadTwitchDropsAsync(refresh: true);
         }
@@ -133,6 +155,167 @@ public sealed partial class AboutPage : Page
     private static string Starts(DateTimeOffset? at) => at is { } start ? $"starts {start.ToLocalTime():ddd d MMM, HH:mm}" : "starts soon";
     private static DateTimeOffset? Date(string text) => DateTimeOffset.TryParse(text, out var at) ? at : null;
 
+    // ---- Overview: only what matters now; everything else is on the Kick and Twitch tabs --------
+
+    private static string Left(int seconds)
+    {
+        var (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);
+        return hours > 0 ? minutes > 0 ? $"{hours}h {minutes}m" : $"{hours}h" : $"{minutes}m";
+    }
+
+    private static string Ends(DateTimeOffset at) => (at.ToLocalTime().Date - DateTime.Today).Days switch
+    {
+        <= 0 => "ends today",
+        1 => "ends tomorrow",
+        _ => $"ends {Day(at)}",
+    };
+
+    private static string Joined(string between, params string[] parts) => string.Join(between, parts.Where(p => p.Length > 0));
+
+    private static bool Soon(DateTimeOffset? ends) => ends is { } at && at > DateTimeOffset.Now && at < DateTimeOffset.Now.AddDays(7);
+
+    /// <summary>A dot for the site, one short line, and a button only when you can do something.</summary>
+    private static Border OverviewRow(string site, string title, string note, double? percent = null, Button? action = null)
+    {
+        var grid = new Grid { ColumnSpacing = 12, MinHeight = 46, Padding = new Thickness(4, 6, 4, 6) };
+        foreach (var width in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        }
+        void Put(FrameworkElement item, int column)
+        {
+            item.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(item, column);
+            grid.Children.Add(item);
+        }
+        var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 9, Height = 9, Fill = DropEntry.BrushFor(site) };
+        ToolTipService.SetToolTip(dot, site == "twitch" ? "Twitch" : "Kick");
+        Put(dot, 0);
+        var text = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+        text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "   " + note, FontSize = 12, Foreground = DropEntry.MutedBrush });
+        ToolTipService.SetToolTip(text, $"{title}   {note}");
+        Put(text, 1);
+        if (percent is { } value)
+        {
+            Put(new ProgressBar { Width = 120, Maximum = 100, Value = Math.Clamp(value, 0, 100), Foreground = DropEntry.BrushFor(site) }, 2);
+        }
+        if (action is not null)
+        {
+            Put(action, 3);
+        }
+        return new Border
+        {
+            Child = grid, BorderThickness = new Thickness(0, 0, 0, 1),
+            BorderBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0x28, 0x80, 0x80, 0x80)),
+        };
+    }
+
+    private void RenderOverview()
+    {
+        if (!OnOverview)
+        {
+            return;
+        }
+        var (now, waiting) = (new List<UIElement>(), new List<UIElement>());
+        var ending = new List<(DateTimeOffset At, UIElement Row)>();
+        foreach (var d in AppServices.State.Drops.Where(d => d.Status == "Watching" && !d.IsRewardCase))
+        {
+            var left = Math.Max(0, d.TargetSeconds - d.WatchedSeconds);
+            now.Add(OverviewRow("kick", d.Game.Length > 0 ? d.Game : d.DisplayTitle,
+                Joined(", ", d.Creator.Length > 0 ? $"on {d.Creator}" : "", d.HasTarget ? $"{Left(left)} left" : ""), d.HasTarget ? d.ProgressPercent : null));
+        }
+        foreach (var c in _campaigns.Where(c => !c.IsEnded && !c.IsUpcoming && !c.IsClaimed && Soon(c.EndsAt)))
+        {
+            var queued = Queued(c);
+            if (queued.Any(d => d.Status == "Watching"))
+            {
+                continue;
+            }
+            ending.Add((c.EndsAt!.Value, OverviewRow("kick", c.Name, Joined(" \u00B7 ", c.Game, Ends(c.EndsAt.Value), queued.Count > 0 ? "in your queue" : ""),
+                null, queued.Count > 0 ? null : AddKick("Add", [c], c.Name))));
+        }
+        foreach (var x in TwitchCampaigns(""))
+        {
+            var place = Place(x);
+            var (name, game, ends, ready) = (Str(x.C, "name"), Str(x.C, "game"), Date(Str(x.C, "ends_at")), Ready(x));
+            if (place == "now")
+            {
+                var next = x.Drops.Where(d => IsOpenDrop(d) && Num(d, "current") < Num(d, "required")).Cast<JsonElement?>().FirstOrDefault();
+                var who = Str(x.C, "watching");
+                now.Add(OverviewRow("twitch", game.Length > 0 ? game : name,
+                    Joined(", ", who.Length > 0 ? $"on {who}" : "", next is { } n ? $"{Left((Num(n, "required") - Num(n, "current")) * 60)} left" : "claiming", x.Account),
+                    next is { } d ? Num(d, "current") * 100.0 / Num(d, "required") : 100));
+            }
+            else if (place == "link" && ready > 0)
+            {
+                waiting.Add(OverviewRow("twitch", name, Joined(" \u00B7 ", game, $"{Plural(ready, "reward")} ready, link your account", x.Account), null,
+                    Uri.TryCreate(Str(x.C, "link_url"), UriKind.Absolute, out var uri) ? LinkButton(uri) : null));
+            }
+            else if (place is "next" or "free" && Soon(ends))
+            {
+                ending.Add((ends!.Value, OverviewRow("twitch", name, Joined(" \u00B7 ", game, Ends(ends.Value), place == "next" ? "up next" : "", x.Account), null,
+                    place == "free" ? TwitchAddButton(x.C, x.Drops, "") : null)));
+            }
+        }
+        var month = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        var claimed = AppServices.State.DropHistory.Where(d => d.ClaimedAt is not null).OrderByDescending(d => d.ClaimedAt).ToList();
+
+        OverviewList.Children.Clear();
+        var numbers = new Grid { ColumnSpacing = 12, Margin = new Thickness(0, 10, 0, 0) };
+        foreach (var (label, count) in new[]
+        {
+            ("Farming now", now.Count), ("Ending this week", ending.Count), ("Waiting for you", waiting.Count),
+            ("Claimed this month", claimed.Count(d => d.ClaimedAt!.Value.LocalDateTime >= month)),
+        })
+        {
+            var card = new Border
+            {
+                Padding = new Thickness(16, 10, 16, 10), CornerRadius = new CornerRadius(8),
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0x18, 0x80, 0x80, 0x80)),
+                Child = new StackPanel
+                {
+                    Children =
+                    {
+                        new TextBlock { Text = label, FontSize = 12, Foreground = DropEntry.MutedBrush },
+                        new TextBlock { Text = count.ToString(), FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+                    },
+                },
+            };
+            Grid.SetColumn(card, numbers.ColumnDefinitions.Count);
+            numbers.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            numbers.Children.Add(card);
+        }
+        OverviewList.Children.Add(numbers);
+
+        void Block(string title, IEnumerable<UIElement> rows, string more = "")
+        {
+            var items = rows.ToList();
+            if (items.Count == 0)
+            {
+                return;
+            }
+            OverviewList.Children.Add(new TextBlock
+            {
+                Text = title, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 18, 0, 4),
+            });
+            items.ForEach(OverviewList.Children.Add);
+            if (more.Length > 0)
+            {
+                OverviewList.Children.Add(new TextBlock { Text = more, FontSize = 12, Foreground = DropEntry.MutedBrush, Margin = new Thickness(4, 8, 0, 0) });
+            }
+        }
+        Block("Farming now", now);
+        Block("Waiting for you", waiting);
+        Block("Ending soon", ending.OrderBy(e => e.At).Take(5).Select(e => e.Row), ending.Count > 5 ? $"{ending.Count - 5} more on the Kick and Twitch tabs." : "");
+        Block("Latest claimed", claimed.Take(5).Select(d => OverviewRow(d.Platform, d.Reward,
+            Joined(" \u00B7 ", d.Game, d.ClaimedAt!.Value.ToLocalTime().ToString("d MMM, HH:mm")))), $"All {AppServices.State.DropHistory.Count} claimed drops are on the Rewards page.");
+        if (OverviewList.Children.Count == 1)
+        {
+            OverviewList.Children.Add(new TextBlock { Text = "Nothing going on right now. The Kick and Twitch tabs have every campaign.", Margin = new Thickness(0, 24, 0, 0), Foreground = DropEntry.MutedBrush });
+        }
+    }
+
     // ---- Kick ---------------------------------------------------------------------------
 
     // Opening Browse drops shows the saved list at once and fetches the latest from Kick
@@ -144,7 +327,7 @@ public sealed partial class AboutPage : Page
     private void KickStatus(string text)
     {
         _kickStatus = text;
-        if (!OnTwitch)
+        if (OnKick)
         {
             StatusText.Text = text;
         }
@@ -276,6 +459,7 @@ public sealed partial class AboutPage : Page
             ("upcoming", "Upcoming", UpcomingRows(queued), true, "add one now; it starts when the drop begins"),
             ("claimed", "Claimed", Rows(_campaigns.Where(c => !c.IsEnded && !c.IsUpcoming && c.IsClaimed)), true, ""),
             ("ended", "Ended", Rows(_campaigns.Where(c => c.IsEnded)), true, ""));
+        RenderOverview();
     }
 
     private static IEnumerable<object> KickDetails(CampaignItem c) =>
@@ -337,7 +521,11 @@ public sealed partial class AboutPage : Page
     {
         if (type == "twitch_drops")
         {
-            _dispatcherQueue.TryEnqueue(RenderTwitch);
+            _dispatcherQueue.TryEnqueue(() =>
+            {
+                RenderTwitch();
+                RenderOverview();
+            });
         }
     }
 
@@ -408,20 +596,17 @@ public sealed partial class AboutPage : Page
     {
         if (x.Drops.Count == 0) return "other";  // Twitch shared no details
         if (IsUpcoming(x.C)) return "upcoming";
-        if (x.Kind == "claimed") return "claimed";
+        // what's left needs a sub: nothing more to do by watching
+        if (x.Kind == "claimed" || (!x.Drops.Any(IsOpenDrop) && x.Drops.Any(d => Flag(d, "claimed")))) return "claimed";
         if (Str(x.C, "watching").Length > 0 || x.Status.StartsWith("Claiming", StringComparison.Ordinal)) return "now";
         if (x.Kind == "warn") return "link";
         if (!x.Drops.Any(IsOpenDrop)) return "other";
         return Num(x.C, "priority") > 0 && Flag(x.C, "wanted") ? "next" : "free";
     }
 
-    private void RenderTwitch()
+    /// <summary>The running and upcoming campaigns of one Twitch account, or of all of them ("").</summary>
+    private static List<Campaign> TwitchCampaigns(string pick)
     {
-        var signedIn = AppServices.State.TwitchLogins.Count > 0;
-        TwitchNote.Text = !signedIn
-            ? "Add a Twitch account on the Accounts page to see its drops."
-            : "Farmed and claimed by themselves. Put first moves a campaign to the front; the full order is on the Dashboard.";
-        var pick = FillTwitchAccounts();
         var list = new List<Campaign>();
         if (AppServices.State.TwitchDrops is { } accounts)
         {
@@ -440,6 +625,19 @@ public sealed partial class AboutPage : Page
                 }
             }
         }
+        return list;
+    }
+
+    /// <summary>Rewards watched to the end, but not claimed yet.</summary>
+    private static int Ready(Campaign x) => x.Drops.Count(d => IsOpenDrop(d) && Num(d, "current") >= Num(d, "required"));
+
+    private void RenderTwitch()
+    {
+        var signedIn = AppServices.State.TwitchLogins.Count > 0;
+        TwitchNote.Text = !signedIn
+            ? "Add a Twitch account on the Accounts page to see its drops."
+            : "Farmed and claimed by themselves. Put first moves a campaign to the front; the full order is on the Dashboard.";
+        var list = TwitchCampaigns(FillTwitchAccounts());
         if (OnTwitch)
         {
             StatusText.Text = list.Count > 0 ? $"{list.Count} campaigns." : signedIn ? "No Twitch drop campaigns right now, or they're still loading." : "";
@@ -450,7 +648,7 @@ public sealed partial class AboutPage : Page
         List<DropRow> ByOrder(string key) => Rows(placed[key].OrderBy(x => Num(x.C, "priority")).ThenBy(End, StringComparer.Ordinal));
         List<DropRow> ByEnd(string key) => Rows(placed[key].OrderBy(End, StringComparer.Ordinal));
         // watched to the end, but Twitch only hands it out once the account is linked
-        var waiting = placed["link"].Count(x => x.Drops.Any(d => IsOpenDrop(d) && Num(d, "current") >= Num(d, "required")));
+        var waiting = placed["link"].Count(x => Ready(x) > 0);
         DrawGroups(TwitchList,
             ("tw-now", "Farming now", ByOrder("now"), false, ""),
             ("tw-next", "Up next", ByOrder("next"), false, ""),

@@ -45,12 +45,21 @@ class DropHistoryTests(unittest.TestCase):
                 "campaign_id": "", "game": "Rust", "game_image": "", "claimed_at": "2026-12-01T10:00:00+00:00"}
         self.assertEqual(1, backend._add_drop_entries([bare]))
         full = dict(bare, reward="Hazmat Hoodie", campaign="Rust Twitch Drops 42", image="h.png", campaign_id="c9",
-                    game_image="box.png", claimed_at="2026-12-02T10:00:00+00:00")
+                    game_image="box.png", claimed_at="2026-12-01T10:03:00+00:00")
         self.assertEqual(0, backend._add_drop_entries([full]))
         row = backend.drop_history()["history"][0]
         self.assertEqual(("Hazmat Hoodie", "Rust Twitch Drops 42", "h.png", "box.png", "2026-12-01T10:00:00+00:00"),
                          (row["reward"], row["campaign"], row["image"], row["game_image"], row["claimed_at"]))
         self.assertEqual("drop_history", self.events[-1]["type"])
+
+    def test_a_twitch_reward_you_get_again_counts_again(self):
+        backend = self.make()
+        row = {"key": "twitch|me|b1", "platform": "twitch", "reward": "Voucher", "claimed_at": "2026-09-01T10:00:00+00:00"}
+        rows = [row, dict(row, claimed_at="2026-09-02T10:00:00Z"), dict(row, claimed_at="2026-09-09T10:00:00Z")]
+        self.assertEqual(3, backend._add_drop_entries(rows))
+        self.assertEqual(3, len({e["key"] for e in backend._drop_history}))
+        self.assertEqual(0, backend._add_drop_entries(rows))
+        self.assertEqual(3, len(backend._drop_history))
 
     def test_each_reward_is_recorded_once(self):
         backend = self.make()
