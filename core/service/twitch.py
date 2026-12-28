@@ -405,6 +405,7 @@ class TwitchMixin:
                 on_status=self._emit_state,
                 on_drops=self._twitch_drops_changed,
                 on_claimed=self._twitch_drops_claimed,
+                on_import=lambda state, found=0, added=0, login=login: self._twitch_drops_import(login, state, found, added),
                 on_manual=lambda channel, seconds, login=login: self._twitch_manual_watched(login, channel, seconds),
                 on_watch=lambda channel, text: self._notify("Started watching", f"Watching {channel} for {text}",
                                                             event="watch_started", platform="twitch"),
@@ -465,6 +466,21 @@ class TwitchMixin:
             except Exception:
                 pass
 
+    def _twitch_drops_import(self, login, state, found=0, added=0):
+        """Tell the pages how reading your claimed drops goes: reading, done or failed."""
+        with self._lock:
+            imports = self.__dict__.setdefault("_twitch_imports", {})
+            now = dict(imports.get(login) or {"login": login, "found": 0, "added": 0, "at": ""}, state=state)
+            if state == "done":
+                now.update(found=found, added=added, at=datetime.now(timezone.utc).isoformat())
+                now["kept"] = sum(1 for e in getattr(self, "_drop_history", None) or []
+                                  if e.get("account_id") == f"twitch:{login}")
+            imports[login] = now
+        try:
+            self.emit({"type": "drop_import", "import": dict(now)})
+        except Exception:
+            pass
+
     def _twitch_drops_claimed(self, entries, quiet):
         added = self._add_drop_entries(entries)
         if added and not quiet:
@@ -474,6 +490,7 @@ class TwitchMixin:
                                  platform="twitch")
                 except Exception:
                     pass
+        return added
 
     def twitch_drops(self, payload=None):
         """Every signed-in account's Twitch campaigns with progress, for Browse drops and the Dashboard.
@@ -486,6 +503,7 @@ class TwitchMixin:
         snapshots = dict(self._twitch_drop_cache())
         signed_in = {a.get("login") for a in self._twitch_accounts() if a.get("login")}
         return {"ok": True, "refreshing": refreshing,
+                "imports": [dict(i) for l, i in sorted((self.__dict__.get("_twitch_imports") or {}).items()) if l in signed_in],
                 "accounts": [self._with_claimed(snapshots[l]) for l in sorted(snapshots) if l in signed_in]}
 
     def _with_claimed(self, snapshot):

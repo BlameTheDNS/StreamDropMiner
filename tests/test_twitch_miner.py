@@ -376,8 +376,14 @@ class DropTests(unittest.TestCase):
         self.assertEqual(1, len(out["claimed"]))
         client.drop_inventory = lambda: ({}, [{"id": "old1", "name": "Old skin", "image": "", "game": "Rust", "at": a}
                                               for a in ("2026-11-01", "2026-12-28")])
+        steps = []
+        miner.on_import = lambda state, found=0, added=0: steps.append((state, found, added))
+        miner.on_claimed = lambda entries, quiet: 1
         miner._sync_drops()
-        self.assertEqual(["2026-12-28"], [e["claimed_at"] for e in out["claimed"][1][0]])
+        self.assertEqual([("reading", 0, 0), ("done", 2, 1)], steps)
+        client.drop_inventory = mock.Mock(side_effect=RuntimeError("offline"))
+        miner._sync_drops()
+        self.assertEqual(("failed", 0, 0), steps[-1])
 
     def test_claimed_rewards_take_names_and_pictures_from_their_campaign(self):
         rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])

@@ -728,6 +728,7 @@ function kickStatus(text) {
   if (dropsTab === "kick") $("drops-status").textContent = text;
 }
 
+let dropImports = [];  // how reading your claimed drops from Twitch goes, per account
 let twitchDrops = [];  // [{login, target, campaigns: [...]}] per signed-in Twitch account
 
 let twitchRefreshing = false;
@@ -737,6 +738,7 @@ async function loadTwitchDrops(refresh = false) {
   const result = await command("twitch_drops", refresh ? { refresh: true } : {});
   if (!result.ok) return;
   twitchDrops = result.accounts || [];
+  dropImports = result.imports || [];
   if (refresh && result.refreshing) {
     // the answer is the saved list; the fresh one comes with the next twitch_drops event
     twitchRefreshing = true;
@@ -960,8 +962,40 @@ function renderOverview() {
   $("overview").replaceChildren(...(nodes.length ? nodes : [h("p", { class: "empty muted" }, "Nothing going on right now. The Kick and Twitch tabs have every campaign.")]));
 }
 
+// Twitch tab: what comes in from your Twitch inventory, as it happens.
+function renderDropImport() {
+  const pick = $("twitch-drops-account").value;
+  const shown = dropImports.filter((i) => !pick || i.login === pick);
+  $("drop-import").classList.toggle("hidden", !shown.length);
+  $("drop-import").replaceChildren(...shown.map((i) => {
+    const who = shown.length > 1 ? `${i.login}: ` : "";
+    const at = i.at ? new Date(i.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "";
+    if (i.state === "reading") return h("div", {}, h("span", { class: "spinner", "aria-hidden": "true" }), `${who}Reading your claimed drops from Twitch…`);
+    if (i.state === "failed") return h("div", {}, `${who}Couldn't read your claimed drops from Twitch. Trying again at the next check.`);
+    return h("div", {}, `${who}Twitch lists ${i.found} claimed drops · ${i.added ? `${i.added} new` : "nothing new"} · ${i.kept} saved here${at ? ` · checked ${at}` : ""}`);
+  }));
+}
+
+// Twitch tab: everything you ever claimed there, newest first.
+let showAllClaimed = false;
+function renderClaimedList() {
+  if (currentPage !== "drops" || dropsTab !== "twitch") return;
+  const pick = $("twitch-drops-account").value;
+  const list = dropHistory.filter((d) => d.platform === "twitch" && (!pick || d.account === pick))
+    .sort((a, b) => (Date.parse(b.claimed_at) || 0) - (Date.parse(a.claimed_at) || 0));
+  const shown = showAllClaimed ? list : list.slice(0, 24);
+  $("twitch-claimed").replaceChildren(...(!list.length ? [] : [
+    h("h2", { class: "group-title" }, `Your claimed drops (${list.length})`),
+    h("div", { class: "claimed-grid" }, ...shown.map((d) => rewardLine({ image: imageUrl(d.image || d.game_image), name: d.reward || "Reward",
+      note: [d.game, dropTime(d.claimed_at, d)].filter(Boolean).join(" · ") }))),
+    list.length > 24 ? h("button", { onclick: () => { showAllClaimed = !showAllClaimed; renderClaimedList(); } }, showAllClaimed ? "Show fewer" : `Show all ${list.length}`) : null,
+  ].filter(Boolean)));
+}
+
 function renderTwitchCampaigns() {
   renderOverview();
+  renderDropImport();
+  renderClaimedList();
   const signedIn = (state.twitch_accounts || []).length;
   const pick = $("twitch-drops-account").value;
   const shown = twitchDrops.filter((a) => !pick || a.login === pick);
@@ -1115,7 +1149,7 @@ showRewardsTab("drops");
 
 async function loadDrops() {
   const result = await command("drop_history");
-  if (result.history) { dropHistory = result.history; renderDrops(); renderToday(); renderOverview(); }
+  if (result.history) { dropHistory = result.history; renderDrops(); renderToday(); renderOverview(); renderClaimedList(); }
 }
 ["df-platform", "df-game", "df-account"].forEach((id) => $(id).addEventListener("change", renderDropRows));
 $("df-search").addEventListener("input", renderDropRows);
@@ -1152,7 +1186,7 @@ function dropTime(value, d = {}) {
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(when).setHours(0, 0, 0, 0)) / 864e5);
   if (days === 0) return `Today, ${time}`;
   if (days === 1) return `Yesterday, ${time}`;
-  return `${when.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${time}`;
+  return `${when.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(when.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) })}, ${time}`;
 }
 
 function dropTip(d) {
@@ -2090,8 +2124,9 @@ function connect() {
       case "log_history": showLogHistory(event.logs || []); break;
       case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message, event.mention, event.critical); break;
       case "reward_history": rewardHistory = event.history || []; renderHistory(); renderToday(); break;
-      case "drop_history": dropHistory = event.history || []; renderDrops(); renderToday(); renderOverview(); break;
+      case "drop_history": dropHistory = event.history || []; renderDrops(); renderToday(); renderOverview(); renderClaimedList(); break;
       case "twitch_drops": loadTwitchDrops(); break;
+      case "drop_import": dropImports = [...dropImports.filter((i) => i.login !== event.import.login), event.import]; renderDropImport(); break;
       case "points": pointsTodaySoon(); if (!$("page-points").classList.contains("hidden")) loadPoints(); break;
       case "subscriptions": if (!$("page-subs").classList.contains("hidden")) loadSubs(); break;
       case "following": if (currentPage === "following") loadFollowing(event.site); break;

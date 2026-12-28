@@ -33,14 +33,25 @@ def _base_key(entry):
     return "|".join(key.split("|")[:3]) if key.startswith("twitch|") else key
 
 
-def _same_claim(rows, entry):
-    """The saved row for this very claim: Twitch gives out the same reward more than once."""
-    at = _seconds(entry.get("claimed_at"))
-    for row in rows:
-        saved = _seconds(row.get("claimed_at"))
-        if entry.get("platform") != "twitch" or at is None or saved is None or abs(at - saved) <= SAME_CLAIM_SECONDS:
-            return row
-    return None
+def _pair_claims(rows, entries):
+    """[(entry, its saved row or None)]: Twitch gives out the same reward more than once, sometimes twice in a
+    row, so every saved row stands for one claim. The same time goes first, then the closest one."""
+    if entries[0].get("platform") != "twitch":
+        return [(e, rows[0] if rows else None) for e in entries]
+    free, found = list(rows), {}
+    options = []
+    for i, e in enumerate(entries):
+        at = _seconds(e.get("claimed_at"))
+        for row in rows:
+            saved = _seconds(row.get("claimed_at"))
+            apart = SAME_CLAIM_SECONDS if at is None or saved is None else abs(at - saved)
+            if apart <= SAME_CLAIM_SECONDS:
+                options.append((apart, i, row))
+    for _apart, i, row in sorted(options, key=lambda o: o[:2]):
+        if i not in found and any(row is r for r in free):
+            found[i] = row
+            free = [r for r in free if r is not row]
+    return [(e, found.get(i)) for i, e in enumerate(entries)]
 
 
 class DropHistoryMixin:
@@ -134,19 +145,27 @@ class DropHistoryMixin:
             known = {}
             for row in self._drop_history:
                 known.setdefault(_base_key(row), []).append(row)
-            added, again = [], []
+            keys = {row.get("key") for row in self._drop_history}
+            claims = {}
             for e in entries:
-                if not e.get("key"):
-                    continue
-                rows = known.setdefault(_base_key(e), [])
-                old = _same_claim(rows, e)
-                if old is not None:
-                    again.append((old, e))
-                    continue
-                if rows:
-                    e = dict(e, key=f"{_base_key(e)}|{e['claimed_at']}")
-                rows.append(e)
-                added.append(e)
+                if e.get("key"):
+                    claims.setdefault(_base_key(e), []).append(e)
+            added, again = [], []
+            for base, group in claims.items():
+                for e, old in _pair_claims(known.get(base) or [], group):
+                    if old is not None:
+                        again.append((old, e))
+                        continue
+                    key, n = e["key"], 1
+                    while key in keys:
+                        if e.get("platform") != "twitch":
+                            break
+                        key = f"{base}|{e.get('claimed_at') or ''}" + (f"|{n}" if n > 1 else "")
+                        n += 1
+                    if key in keys:
+                        continue  # the same entry twice in one list
+                    keys.add(key)
+                    added.append(dict(e, key=key))
             # A row saved bare (Twitch lists old claims with only a short name) gets the full details later.
             improved = False
             for old, e in again:

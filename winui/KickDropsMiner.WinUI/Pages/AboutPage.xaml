@@ -45,7 +45,17 @@
             <StackPanel x:Name="KickList" Padding="0,0,16,24" />
         </ScrollViewer>
         <ScrollViewer x:Name="TwitchPanel" Grid.Row="3" Visibility="Collapsed">
-            <StackPanel x:Name="TwitchList" Padding="0,0,16,24" />
+            <StackPanel Padding="0,0,16,24">
+                <Border x:Name="ImportBox" Margin="0,8,0,0" Padding="14,10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" CornerRadius="8" Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <ProgressRing x:Name="ImportRing" Width="16" Height="16" IsActive="False" />
+                        <TextBlock x:Name="ImportText" AutomationProperties.LiveSetting="Polite" />
+                    </StackPanel>
+                </Border>
+                <StackPanel x:Name="TwitchList" />
+                <StackPanel x:Name="ClaimedList" />
+            </StackPanel>
         </ScrollViewer>
     </Grid>
 </Page>

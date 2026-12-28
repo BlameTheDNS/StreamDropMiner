@@ -60,6 +60,11 @@ class DropHistoryTests(unittest.TestCase):
         self.assertEqual(3, len({e["key"] for e in backend._drop_history}))
         self.assertEqual(0, backend._add_drop_entries(rows))
         self.assertEqual(3, len(backend._drop_history))
+        # claimed twice in a row, and twice at the very same time: Twitch lists every one of them
+        rows += [dict(row, claimed_at="2026-09-09T10:01:00Z"), dict(row, claimed_at="2026-09-09T10:01:00Z")]
+        self.assertEqual(2, backend._add_drop_entries(rows))
+        self.assertEqual(0, backend._add_drop_entries(rows))
+        self.assertEqual(5, len({e["key"] for e in backend._drop_history}))
 
     def test_each_reward_is_recorded_once(self):
         backend = self.make()

@@ -61,6 +61,7 @@ public sealed partial class AboutPage : Page
     {
         await Task.WhenAll(AppServices.State.LoadTwitchDropsAsync(), AppServices.State.LoadDropHistoryAsync());
         RenderOverview();
+        RenderClaimed();
     }
 
     private void FollowTheme()
@@ -519,6 +520,19 @@ public sealed partial class AboutPage : Page
 
     private void State_PageEvent(string type, JsonElement data)
     {
+        if (type == "drop_import" && data.TryGetProperty("import", out var import))
+        {
+            var item = import.Clone();
+            _dispatcherQueue.TryEnqueue(() =>
+            {
+                AppServices.State.DropImports[Str(item, "login")] = item;
+                RenderImport();
+                if (Str(item, "state") == "done")
+                {
+                    RenderClaimed();
+                }
+            });
+        }
         if (type == "twitch_drops")
         {
             _dispatcherQueue.TryEnqueue(() =>
@@ -631,8 +645,60 @@ public sealed partial class AboutPage : Page
     /// <summary>Rewards watched to the end, but not claimed yet.</summary>
     private static int Ready(Campaign x) => x.Drops.Count(d => IsOpenDrop(d) && Num(d, "current") >= Num(d, "required"));
 
+    /// <summary>What comes in from your Twitch inventory, as it happens.</summary>
+    private void RenderImport()
+    {
+        var pick = FillTwitchAccounts();
+        var shown = AppServices.State.DropImports.Where(i => pick.Length == 0 || i.Key == pick).ToList();
+        ImportBox.Visibility = shown.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ImportRing.IsActive = shown.Any(i => Str(i.Value, "state") == "reading");
+        ImportRing.Visibility = ImportRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
+        ImportText.Text = string.Join("\n", shown.Select(i => (shown.Count > 1 ? $"{i.Key}: " : "") + Str(i.Value, "state") switch
+        {
+            "reading" => "Reading your claimed drops from Twitch…",
+            "failed" => "Couldn't read your claimed drops from Twitch. Trying again at the next check.",
+            _ => $"Twitch lists {Num(i.Value, "found")} claimed drops \u00B7 {(Num(i.Value, "added") is > 0 and var added ? $"{added} new" : "nothing new")} \u00B7 {Num(i.Value, "kept")} saved here"
+                + (Date(Str(i.Value, "at")) is { } at ? $" \u00B7 checked {at.ToLocalTime():HH:mm}" : ""),
+        }));
+    }
+
+    private bool _allClaimed;
+
+    /// <summary>Everything you ever claimed on Twitch, newest first.</summary>
+    private void RenderClaimed()
+    {
+        ClaimedList.Children.Clear();
+        var pick = FillTwitchAccounts();
+        var list = AppServices.State.DropHistory.Where(d => d.Platform == "twitch" && (pick.Length == 0 || d.Account == pick))
+            .OrderByDescending(d => d.ClaimedAt).ToList();
+        if (!OnTwitch || list.Count == 0)
+        {
+            return;
+        }
+        ClaimedList.Children.Add(new TextBlock
+        {
+            Text = $"Your claimed drops ({list.Count})", FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 22, 0, 4),
+        });
+        foreach (var d in _allClaimed ? list : list.Take(24))
+        {
+            ClaimedList.Children.Add(OverviewRow("twitch", d.Reward, Joined(" \u00B7 ", d.Game, d.ClaimedAt?.ToLocalTime().ToString("d MMM yyyy, HH:mm") ?? "")));
+        }
+        if (list.Count > 24)
+        {
+            var button = new Button { Content = _allClaimed ? "Show fewer" : $"Show all {list.Count}", Margin = new Thickness(0, 12, 0, 0) };
+            button.Click += (_, _) =>
+            {
+                _allClaimed = !_allClaimed;
+                RenderClaimed();
+            };
+            ClaimedList.Children.Add(button);
+        }
+    }
+
     private void RenderTwitch()
     {
+        RenderImport();
+        RenderClaimed();
         var signedIn = AppServices.State.TwitchLogins.Count > 0;
         TwitchNote.Text = !signedIn
             ? "Add a Twitch account on the Accounts page to see its drops."
