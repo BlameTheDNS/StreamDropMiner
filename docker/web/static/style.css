@@ -513,7 +513,7 @@ tr.clickable:hover { background: var(--surface-2); }
 .drop-more-info p a, #overview p a { color: var(--accent); }
 .sub-row { cursor: pointer; }
 .sub-row td:first-child, .sub-row td:nth-child(4) { white-space: nowrap; }
-.sub-open { width: 40px; text-align: right; }
+#page-subs .left-bar { width: 70px; } #page-subs td.sub-open { width: 32px; padding: 0 8px 0 0; text-align: right; }
 .sub-toggle { border: 0; background: none; padding: 6px 8px; }
 .sub-toggle::before { content: ""; display: block; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
 .sub-toggle[aria-expanded="true"]::before { transform: translateY(2px) rotate(225deg); }

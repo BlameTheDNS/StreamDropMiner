@@ -16,6 +16,8 @@ public sealed class SubscriptionEntry : INotifyPropertyChanged
     /// <summary>Every sub this account had for the channel, newest first; shown when the row is open.</summary>
     public IReadOnlyList<SubscriptionPeriod> History { get; init; } = [];
 
+    public string ChannelKey => $"{Platform}|{Account}|{Channel}".ToLowerInvariant();
+
     private bool _open;
     public bool Open
     {
@@ -95,7 +97,8 @@ public sealed class SubscriptionEntry : INotifyPropertyChanged
         (platform.Length == 0 || Platform == platform)
         && (account.Length == 0 || Account.Equals(account, StringComparison.OrdinalIgnoreCase))
         && (search.Length == 0 || Channel.Contains(search, StringComparison.OrdinalIgnoreCase)
-            || Gifter.Contains(search, StringComparison.OrdinalIgnoreCase));
+            || Gifter.Contains(search, StringComparison.OrdinalIgnoreCase)
+            || History.Any(h => h.Gifter.Contains(search, StringComparison.OrdinalIgnoreCase)));
 }
 
 /// <summary>One gift, Prime or paid sub, or a renewal, in a channel's history.</summary>

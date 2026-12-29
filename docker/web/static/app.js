@@ -74,7 +74,7 @@ let routeReady = false, routing = false, currentPage = "main";
 function pageHash() {
   const tab = {
     drops: dropsTab === "overview" ? "" : dropsTab, points: pointsTab === "channels" ? "" : pointsTab,
-    subs: subsTab === "active" ? "" : subsTab, rewards: rewardsTab === "drops" ? "" : rewardsTab,
+    rewards: rewardsTab === "drops" ? "" : rewardsTab,
     logs: logTab, following: following.site === "kick" ? "" : following.site, settings: settingsPath(),
   }[currentPage];
   return `#${currentPage}${tab ? `/${tab}` : ""}`;
@@ -87,7 +87,7 @@ function syncHash() {
 function route(hash) {
   routing = true;
   // from the address, no tab means the first tab (a click on the menu keeps the last one)
-  const first = { drops: "overview", points: "channels", subs: "active", rewards: "drops", logs: "all", following: "kick", settings: "kick" };
+  const first = { drops: "overview", points: "channels", rewards: "drops", logs: "all", following: "kick", settings: "kick" };
   const mention = /^#mention\/(\w+)$/.exec(hash || "");  // a tapped notification
   if (mention) { openReply(mention[1]); hash = `#${currentPage}`; }
   let page = String(hash || "").replace(/^#/, "") || "main";
@@ -146,7 +146,6 @@ function showPage(page) {
   if (tab) {
     if (page === "drops") showDropsTab(tab);
     if (page === "points") showPointsTab(tab);
-    if (page === "subs") showSubsTab(tab);
     if (page === "following") openFollowing(tab);
     if (page === "rewards") showRewardsTab(tab);
     if (page === "logs") showLogTab(tab === "all" ? "" : tab);
@@ -2027,15 +2026,15 @@ function importDone(event) {
 // ---- Subscriptions ---------------------------------------------------------------
 
 let subs = [];
-let subsTab = "active";
 let subHistory = [];
 const openSubs = new Set();  // rows showing their channel's history
 
+const subChannel = (s) => `${s.platform || "twitch"}|${s.account}|${s.channel}`.toLowerCase();
+
 // Every gift, Prime and paid sub this account had for the channel, newest first.
 function subHistoryRow(s) {
-  const same = (a, b) => (a || "").toLowerCase() === (b || "").toLowerCase();
   const day = (at) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-  const rows = subHistory.filter((e) => e.platform === (s.platform || "twitch") && same(e.account, s.account) && same(e.channel, s.channel));
+  const rows = subHistory.filter((e) => subChannel(e) === subChannel(s));
   return h("tr", { class: "sub-history" }, h("td", { colspan: "8" }, ...rows.map((e) => {
     const what = e.kind === "gift" ? `Gift from ${e.gifter || "Anonymous"}`
       : e.kind === "prime" ? (e.renewal ? "Prime sub renewed" : "Prime sub") : e.renewal ? "Your sub renewed" : "Bought by you";
@@ -2043,18 +2042,6 @@ function subHistoryRow(s) {
       h("span", { class: "muted" }, e.ends_at ? `until ${day(e.ends_at)}` : ""));
   })));
 }
-function showSubsTab(tab) {
-  if (!document.querySelector(`#subs-tabs [data-stab="${tab}"]`)) tab = "active";
-  subsTab = tab;
-  document.querySelectorAll("#subs-tabs [data-stab]").forEach((b) => {
-    b.classList.toggle("active", b.dataset.stab === tab);
-    b.setAttribute("aria-selected", b.dataset.stab === tab ? "true" : "false");
-  });
-  renderSubRows();
-  syncHash();
-}
-document.querySelectorAll("#subs-tabs [data-stab]").forEach((b) => b.addEventListener("click", () => showSubsTab(b.dataset.stab)));
-
 async function loadSubs() {
   const result = await command("subscriptions");
   if (!result.subscriptions) return;
@@ -2073,13 +2060,17 @@ async function loadSubs() {
 
 function renderSubRows() {
   const platform = $("sf-platform").value, account = $("sf-account").value, search = $("sf-search").value.trim().toLowerCase();
-  const active = subsTab === "active", now = Date.now();
-  const shown = subs.filter((s) => !!s.active === active && (!platform || (s.platform || "twitch") === platform)
-    && (!account || s.account === account) && (!search || `${s.channel} ${s.gifter}`.toLowerCase().includes(search)));
-  shown.sort((a, b) => (active ? 1 : -1) * (new Date(a.ends_at) - new Date(b.ends_at)));
+  const now = Date.now(), gifters = {};
+  for (const e of subHistory) gifters[subChannel(e)] = `${gifters[subChannel(e)] || ""} ${e.gifter || ""}`;
+  // active subs first, then the channels without one: each once, with its last sub
+  const byEnd = [...subs].sort((a, b) => new Date(a.ends_at) - new Date(b.ends_at));
+  const active = byEnd.filter((s) => s.active), listed = new Set(active.map(subChannel));
+  const ended = byEnd.reverse().filter((s) => !s.active && !listed.has(subChannel(s)) && listed.add(subChannel(s)));
+  const shown = [...active, ...ended].filter((s) => (!platform || (s.platform || "twitch") === platform)
+    && (!account || s.account === account) && (!search || `${s.channel} ${s.gifter} ${gifters[subChannel(s)] || ""}`.toLowerCase().includes(search)));
   $("subs-empty").textContent = !subs.length
     ? "No subs yet. Your Twitch and Kick subs show up here, gifted, Prime and your own; new gift subs get a notification. Import your old Twitch miner under Settings to bring in older gift subs from its logs."
-    : active ? "No active subs. Ended ones are on the History tab." : "Nothing here. Try another platform or account, or clear the search.";
+    : "Nothing here. Try another platform or account, or clear the search.";
   $("subs-empty").classList.toggle("hidden", shown.length > 0);
   $("subs-rows").replaceChildren(...shown.flatMap((s) => {
     const left = (new Date(s.ends_at).getTime() - now) / 864e5, days = Math.floor(left);
@@ -2112,7 +2103,6 @@ function renderSubRows() {
 ["sf-platform", "sf-account"].forEach((id) => $(id).addEventListener("change", renderSubRows));
 $("sf-search").addEventListener("input", renderSubRows);
 $("subs-refresh").onclick = loadSubs;
-showSubsTab("active");
 showPointsTab("channels");
 
 // After an update of the container an open page (or installed app, which stays in memory) is still the old

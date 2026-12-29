@@ -8,12 +8,11 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace KickDropsMiner_WinUI.Pages;
 
-/// <summary>Gift subs you received by being in a channel, on Twitch and Kick; active ones and the history.</summary>
+/// <summary>Gift subs you received by being in a channel, on Twitch and Kick, and your own; open a row for the channel's history.</summary>
 public sealed partial class SubscriptionsPage : Page
 {
     private const string AllPlatforms = "All platforms";
     private const string AllAccounts = "All accounts";
-    private static string _lastTab = "active";
 
     private readonly List<SubscriptionEntry> _subs = [];
     private readonly ObservableCollection<SubscriptionEntry> _shown = [];
@@ -41,7 +40,6 @@ public sealed partial class SubscriptionsPage : Page
             DropEntry.DarkTheme = ActualTheme == ElementTheme.Dark;
             _ = LoadAsync();
         };
-        ShowTab(_lastTab);
         _ = LoadAsync();
     }
 
@@ -66,27 +64,6 @@ public sealed partial class SubscriptionsPage : Page
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => _ = LoadAsync();
-
-    private void Tabs_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
-    {
-        if (sender.SelectedItem?.Tag is string tab)
-        {
-            ShowTab(tab);
-        }
-    }
-
-    private void ShowTab(string tab)
-    {
-        _lastTab = tab;
-        foreach (var item in TabsBar.Items)
-        {
-            if ((item.Tag as string) == tab && !item.IsSelected)
-            {
-                item.IsSelected = true;
-            }
-        }
-        ApplyFilter();
-    }
 
     private static string Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
@@ -175,10 +152,12 @@ public sealed partial class SubscriptionsPage : Page
         var platform = PlatformFilter.SelectedItem is string p && p != AllPlatforms ? p.ToLowerInvariant() : "";
         var account = AccountFilter.SelectedItem is string a && a != AllAccounts ? a : "";
         var search = SubSearch.Text ?? "";
-        var active = _lastTab == "active";
         _shown.Clear();
-        var rows = _subs.Where(s => s.Active == active && s.Matches(platform, account, search));
-        rows = active ? rows.OrderBy(s => s.EndsAt) : rows.OrderByDescending(s => s.EndsAt);
+        // active subs first, then the channels without one: each once, with its last sub
+        var active = _subs.Where(s => s.Active).OrderBy(s => s.EndsAt).ToList();
+        var listed = active.Select(s => s.ChannelKey).ToHashSet();
+        var ended = _subs.Where(s => !s.Active).OrderByDescending(s => s.EndsAt).Where(s => listed.Add(s.ChannelKey)).ToList();
+        var rows = active.Concat(ended).Where(s => s.Matches(platform, account, search));
         foreach (var sub in rows)
         {
             _shown.Add(sub);
@@ -191,8 +170,8 @@ public sealed partial class SubscriptionsPage : Page
         }
         else
         {
-            SubsEmptyTitle.Text = active ? "No active subs" : "Nothing here";
-            SubsEmptyText.Text = active ? "Ended ones are on the History tab." : "Try another platform or account, or clear the search.";
+            SubsEmptyTitle.Text = "Nothing here";
+            SubsEmptyText.Text = "Try another platform or account, or clear the search.";
         }
     }
 }
