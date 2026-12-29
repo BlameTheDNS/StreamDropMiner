@@ -6,7 +6,8 @@ using Microsoft.UI.Xaml.Media;
 
 namespace KickDropsMiner_WinUI.Pages;
 
-/// <summary>Check logins: one line per account; its tests show on click, or by themselves on a problem.</summary>
+/// <summary>Check logins: one line per account; its tests show on click, or by themselves on a problem.
+/// After adding an account: its data coming in, line by line.</summary>
 public sealed class LoginCheckDialog
 {
     private readonly StackPanel _list = new() { Spacing = 8, MinWidth = 400 };
@@ -15,6 +16,10 @@ public sealed class LoginCheckDialog
     private readonly ContentDialog _dialog;
     private readonly string _only;
     private string _checkId = "";
+    private bool _done;
+    private readonly Dictionary<string, (Border Row, string Shown)> _lines = [];  // of the import; kept, so the ring turns on undisturbed
+    private readonly TextBlock _sub = new() { TextWrapping = TextWrapping.Wrap, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ProgressBar _bar = new() { Margin = new Thickness(0, 4, 0, 4) };
 
     private LoginCheckDialog(XamlRoot root, string only)
     {
@@ -54,12 +59,14 @@ public sealed class LoginCheckDialog
     private async Task RunAsync()
     {
         var id = _checkId = Guid.NewGuid().ToString("N");
-        _dialog.Title = "Checking your accounts...";
+        _dialog.Title = _only.Length > 0 ? "Signing in..." : "Checking your accounts...";
+        _done = false;
+        _lines.Clear();
         _dialog.IsPrimaryButtonEnabled = false;
         _opened.Clear();
         _rows.Clear();
         _list.Children.Clear();
-        var result = await AppServices.Bridge.SendCommandAsync("check_accounts", new { check_id = id, only = _only });
+        var result = await AppServices.Bridge.SendCommandAsync("check_accounts", new { check_id = id, only = _only, import = _only.Length > 0 });
         if (_checkId != id)
         {
             return;
@@ -72,6 +79,12 @@ public sealed class LoginCheckDialog
             return;
         }
         AppServices.State.ApplyBackendState(data);
+        _done = true;
+        if (_only.Length > 0 && checks.GetArrayLength() > 0)
+        {
+            DrawImport(checks[0]);
+            return;
+        }
         Draw(checks);
         var problems = checks.EnumerateArray().Sum(a => Tests(a).Count(t => Text(t, "state") == "bad"));
         _dialog.Title = checks.GetArrayLength() == 0 ? "No accounts yet"
@@ -88,9 +101,89 @@ public sealed class LoginCheckDialog
         {
             if (_checkId.Length > 0 && Text(data, "check_id") == _checkId)
             {
-                Draw(accounts);
+                if (_only.Length == 0)
+                {
+                    Draw(accounts);
+                }
+                else if (accounts.GetArrayLength() > 0)
+                {
+                    DrawImport(accounts[0]);
+                }
             }
         });
+    }
+
+    private void DrawImport(JsonElement account)
+    {
+        static bool Busy(JsonElement t) => Text(t, "state") is "run" or "wait";
+        var name = Text(account, "name");
+        var twitch = Text(account, "platform") == "twitch";
+        var site = twitch ? "Twitch" : "Kick";
+        var tests = Tests(account);
+        var imports = Tests(account, "imports");
+        var bad = tests.Where(t => Text(t, "state") == "bad").ToList();
+        var left = tests.Count(Busy);
+        var lines = new List<(string Key, string State, string Label, string Note)>
+        {
+            bad.Count > 0 ? ("login", "bad", "Sign-in has a problem", string.Join("\n", bad.Select(t => $"{Text(t, "label")}: {Text(t, "note")}")))
+                : left > 0 ? ("login", "run", "Checking the sign-in", $"{tests.Count - left} of {tests.Count}") : ("login", "ok", "Sign-in works", ""),
+        };
+        lines.AddRange(imports.Select(t => (Text(t, "key"), Text(t, "state"), Text(t, "label"),
+            Text(t, "state") == "run" ? "Reading..." : Text(t, "note"))));
+        if (_lines.Count == 0)
+        {
+            _list.Children.Clear();
+            var who = new Grid { ColumnSpacing = 12 };
+            who.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            who.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            who.Children.Add(new PersonPicture { DisplayName = name, Width = 40, Height = 40 });
+            (_sub.Parent as Grid)?.Children.Remove(_sub);
+            Grid.SetColumn(_sub, 1);
+            who.Children.Add(_sub);
+            _list.Children.Add(who);
+            _bar.Foreground = Models.DropEntry.BrushFor(twitch ? "twitch" : "kick");
+            _list.Children.Add(_bar);
+        }
+        foreach (var (key, state, label, note) in lines)
+        {
+            var look = $"{state}|{label}|{note}";
+            if (_lines.TryGetValue(key, out var line) && line.Shown == look)
+            {
+                continue;
+            }
+            var row = line.Row;
+            if (row is null)
+            {
+                row = new Border { MinHeight = 34, Padding = new Thickness(0, 7, 0, 0), BorderThickness = new Thickness(0, 1, 0, 0), BorderBrush = Brush("DividerStrokeColorDefaultBrush") };
+                _list.Children.Add(row);
+            }
+            if (state == "run" && line.Shown?.StartsWith("run|") == true && row.Child is Grid { Children: [_, TextBlock was, TextBlock count, ..] })
+            {
+                (was.Text, count.Text) = (label, note);  // the ring stays
+            }
+            else if (state == "bad")
+            {
+                var panel = new StackPanel { Spacing = 4 };
+                panel.Children.Add(Line(state, label, ""));
+                panel.Children.Add(new TextBlock
+                {
+                    Text = note, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(30, 0, 0, 0), Foreground = Brush("SystemFillColorCriticalBrush"),
+                });
+                row.Child = panel;
+            }
+            else
+            {
+                row.Child = Line(state, label, note);
+            }
+            _lines[key] = (row, look);
+        }
+        var all = tests.Concat(imports).ToList();
+        _bar.Value = all.Count == 0 ? 0 : all.Count(t => !Busy(t)) * 100.0 / all.Count;
+        var problems = lines.Count(l => l.State == "bad");
+        _dialog.Title = !_done ? $"Welcome, {name}" : problems > 0 ? $"{problems} problem{(problems == 1 ? "" : "s")} found" : $"{name} is ready";
+        _sub.Text = !_done ? $"Getting your {site} account ready. You can close this, it goes on by itself."
+            : imports.Any(t => Text(t, "note") == "Still coming in") ? "The rest comes in by itself."
+            : bad.Count > 0 ? "Have a look at the sign-in below." : problems > 0 ? "The app keeps trying." : $"Your {site} account is all set.";
     }
 
     private void Draw(JsonElement accounts)
@@ -169,8 +262,8 @@ public sealed class LoginCheckDialog
 
     private static Brush Brush(string key) => (Brush)Application.Current.Resources[key];
 
-    private static List<JsonElement> Tests(JsonElement account) =>
-        account.TryGetProperty("tests", out var tests) ? tests.EnumerateArray().ToList() : [];
+    private static List<JsonElement> Tests(JsonElement account, string part = "tests") =>
+        account.TryGetProperty(part, out var tests) ? tests.EnumerateArray().ToList() : [];
 
     private static string Text(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";

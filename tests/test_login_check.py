@@ -84,6 +84,43 @@ class LoginCheckTests(unittest.TestCase):
         self.assertEqual(["bad", "skip", "skip"], [s for s, _ in rows["K1"].values()])
         self.assertEqual(["bad", "skip", "skip", "skip"], [s for s, _ in rows["twitch:dutch"].values()])
 
+    def imports(self, app, only, miner=None, wait=0):
+        with mock.patch.object(checks, "IMPORT_WAIT_SECONDS", wait):
+            self.run_check(app, {"only": only, "import": True, "check_id": "x"}, miner=miner)
+        return {t["key"]: (t["state"], t["note"]) for t in app.events[-1]["accounts"][0]["imports"]}
+
+    def test_data_of_an_added_twitch_account(self):
+        app, miner = App(), self.miner()
+        app.subscriptions = lambda: {"history": [{"platform": "twitch", "account": "dutch"}, {"platform": "kick", "account": "dutch"}]}
+        miner.loaded = {"channels": ("ok", "58"), "points": ("ok", "12.40M in 51 channels"), "drops": ("skip", "Off"),
+                        "claimed": ("bad", "no list"), "subs": ("ok", "")}
+        self.assertEqual({"in_channels": ("ok", "58"), "in_points": ("ok", "12.40M in 51 channels"), "in_drops": ("skip", "Off"),
+                          "in_claimed": ("bad", "no list"), "in_subs": ("ok", "1")}, self.imports(app, "twitch:dutch", miner))
+
+    def test_slow_data_and_a_dead_login(self):
+        miner = self.miner()
+        miner.loaded = {"channels": ("ok", "58")}
+        rows = self.imports(App(), "twitch:dutch", miner)
+        self.assertEqual([("ok", "58")] + [("skip", "Still coming in")] * 4, list(rows.values()))
+        self.assertEqual({("skip", "Not read")}, set(self.imports(App(kick="expired"), "k1").values()))
+
+    def test_data_of_an_added_kick_account(self):
+        app = App()
+        app._check_accounts = lambda only=None: app._account_checks.update({only: {"login": "ok", "level": 12, "streak": 9}})
+        app._account_name = lambda i: "Snuggie"
+        app._record_drops = mock.Mock()
+        app._reward_checked, app._reward_open = {"K1"}, {"K1": [{}, {}]}
+        app._sync_kick_subs = lambda i, name: None
+        rows = self.imports(app, "k1")
+        self.assertEqual([("ok", "Level 12 \u00b7 9 day streak"), ("ok", "0"), ("ok", "2 open")], list(rows.values())[:3])
+        self.assertEqual("bad", rows["in_subs"][0])
+        app._record_drops.assert_called_once()
+
+    def test_a_plain_check_has_no_imports(self):
+        app = App()
+        self.run_check(app, {"only": "k1"})
+        self.assertEqual([], app.events[-1]["accounts"][0]["imports"])
+
     def test_twitch_switched_off_is_not_a_problem(self):
         rows = self.run_check(App())
         self.assertEqual("skip", rows["twitch:dutch"]["live"][0])

@@ -568,6 +568,18 @@ tr.clickable:hover { background: var(--surface-2); }
 .check-icon.ok { color: #2e9e4f; }
 .check-icon.bad { color: #fff; background: #c93a3a; border-radius: 50%; font-size: 13px; }
 .check-problem { margin-top: 4px; padding: 8px 10px; border-radius: 6px; font-size: 13px; background: color-mix(in srgb, #c93a3a 14%, transparent); }
+.importing #login-check-title { margin-bottom: 0; }
+.import-who { display: flex; align-items: center; gap: 12px; margin: 4px 0 14px; }
+.import-avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 600; background: #9146ff; color: #fff; }
+.import-avatar.kick { background: #53fc18; color: #000; }
+.import-bar { margin: 0 0 8px; }
+.import-bar span { display: block; height: 100%; width: 0; background: var(--twitch); transition: width .4s; }
+.import-bar span.kick { background: var(--kick); }
+.import-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 41px; padding: 6px 2px; border-top: 1px solid var(--border); }
+.import-row .spinner { display: block; box-sizing: border-box; width: 16px; height: 16px; }
+.import-row.wait .import-label { color: var(--muted); }
+.import-row .check-problem { grid-column: 2 / 4; margin: 0; white-space: pre-line; }
+@media (prefers-reduced-motion: reduce) { .import-bar span { transition: none; } }
 .login-check .row-buttons { justify-content: flex-end; margin: 14px 0 0; }
 
 /* chat before and after a mention, in the log and the reply box */

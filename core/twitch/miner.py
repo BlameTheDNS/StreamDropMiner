@@ -284,6 +284,7 @@ class TwitchMiner:
         self.on_import = on_import or (lambda state, found=0, added=0: None)  # reading your claimed drops from Twitch
         self.on_past_subs = on_past_subs or (lambda bought, ended: 0)  # subs from before the app; returns how many were new
         self._past_subs_tries = 0
+        self.loaded = {}  # what came in since the start: part -> (ok, bad or skip, note), for the pop-up after signing in
         self.on_watch = on_watch or (lambda channel, text: None)  # started watching a channel for a drop
         self.campaigns = {}  # id -> parse_campaign dict with progress
         self.drop_target = None  # (Channel, campaign id) being watched for a drop
@@ -469,6 +470,10 @@ class TwitchMiner:
                     self.on_points(self.login, c.login, c.balance, "Watch", None)
                 if ctx.get("claim_id"):
                     self._claim_bonus(c, ctx["claim_id"])
+        with self._lock:
+            balances = [c.balance for c in self.channels.values() if c.balance is not None]
+        self.loaded["channels"] = ("ok", str(len(follows)))
+        self.loaded["points"] = ("ok", f"{short(sum(balances))} in {len(balances)} channel{'' if len(balances) == 1 else 's'}")
         if first:
             self._recall_streaks()
         else:
@@ -561,6 +566,7 @@ class TwitchMiner:
                 self._gift_sync_at = now + 30 * 60
                 self._sync_gift_subs()
                 self._import_past_subs()
+                self.loaded.setdefault("subs", ("ok", ""))  # how many: counted from the saved ones
             if now >= next_live:
                 next_live = now + 10 * 60
                 self._call(self._refresh_live)
@@ -616,7 +622,9 @@ class TwitchMiner:
             raise
         except Exception as exc:
             self._log(f"[{self.login}] Couldn't check gift subs: {exc}")
+            self.loaded["subs"] = ("bad", "Twitch didn't give these. The app tries again by itself.")
             return
+        self.loaded.pop("subs", None)
         saved = self.store.load() or {}
         first = not saved.get("subs_synced")
         subs = []
@@ -1094,6 +1102,7 @@ class TwitchMiner:
         if not settings.get("twitch_drops", True):
             with self._lock:
                 self.campaigns, self.drop_target = {}, None
+            self.loaded.update(drops=("skip", "Off"), claimed=("skip", "Off"))
             self._report_drops()
             return
         try:
@@ -1105,6 +1114,8 @@ class TwitchMiner:
             raise
         except Exception as exc:
             self._drops_error = str(exc)
+            problem = "Twitch didn't give these. The app tries again by itself."
+            self.loaded.update(drops=("bad", problem), claimed=("bad", problem))
             self._log(f"[{self.login}] Couldn't check Twitch drops: {exc}")
             self._report_drops()
             return
@@ -1118,6 +1129,7 @@ class TwitchMiner:
             # without progress the campaigns still show; claiming waits for the next check
             progress, claimed, read = {}, [], False
             self.on_import("failed")
+            self.loaded["claimed"] = ("bad", "Twitch didn't give these. The app tries again by itself.")
             self._log(f"[{self.login}] Couldn't read Twitch drop progress: {exc}")
         self._drops_error = ""
         counts = getattr(self.client, "last_dashboard", None)
@@ -1139,6 +1151,7 @@ class TwitchMiner:
         with self._lock:
             self.campaigns = fresh
             self._drops_synced = datetime.now(timezone.utc).isoformat()
+        self.loaded["drops"] = ("ok", f"{len(fresh)} running")
         self._target_at = 0  # pick the drop channel again now that the campaigns are known
         listed = sorted((e["id"], e["at"], e.get("count") or 0) for e in claimed)
         added = 0
@@ -1150,6 +1163,7 @@ class TwitchMiner:
             self._history_seen = listed
         if read:
             self.on_import("done", len(claimed), added)
+            self.loaded["claimed"] = ("ok", str(len(claimed)))
         for c in fresh.values():
             if not c["connected"] and open_drops(c) and c["id"] not in self._said and self._wants_game(c, settings):
                 self._said.add(c["id"])
