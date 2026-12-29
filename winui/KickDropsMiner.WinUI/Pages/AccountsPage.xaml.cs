@@ -100,7 +100,34 @@ public sealed partial class AccountsPage : Page
         await State.RefreshFromBridgeAsync();
         if (done)
         {
-            await LoginCheckDialog.ShowAsync(XamlRoot, $"twitch:{login}");
+            await AfterSignInAsync($"twitch:{login}");
+        }
+    }
+
+    /// <summary>A new account first asks how it should work; then its data comes in.</summary>
+    private async Task AfterSignInAsync(string account)
+    {
+        await State.RefreshFromBridgeAsync();
+        if (State.ToSetUp(account) && !await SetUpDialog.ShowAsync(XamlRoot, account))
+        {
+            return;  // Later: it waits, with Set up on its row
+        }
+        await LoginCheckDialog.ShowAsync(XamlRoot, account);
+    }
+
+    private async void SetUp_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        if ((sender as Button)?.Tag is string account)
+        {
+            await AfterSignInAsync(account);
+        }
+    }
+
+    private void AccountSettings_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        if ((sender as Button)?.Tag is string account)
+        {
+            SettingsPage.OpenFor(account);
         }
     }
 
@@ -300,7 +327,7 @@ public sealed partial class AccountsPage : Page
         State.ApplyBackendState(finish.Value);
         if (finish.Value.TryGetProperty("account_id", out var saved) && saved.ValueKind == System.Text.Json.JsonValueKind.String)
         {
-            await LoginCheckDialog.ShowAsync(XamlRoot, saved.GetString() ?? "");
+            await AfterSignInAsync(saved.GetString() ?? "");
         }
     }
 

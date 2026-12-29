@@ -1,6 +1,7 @@
 """Moving accounts, the queue and settings between installs (Windows app and Docker)."""
 from __future__ import annotations
 
+from core import account_settings
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
 from utils.helpers import COOKIES_DIR
 
@@ -109,6 +110,14 @@ class TransferMixin:
                 item.setdefault("id", uuid.uuid4().hex)
                 self.config.items.append(item)
                 added_items += 1
+
+            # An account that comes along brings its own settings; accounts already here keep theirs.
+            theirs = settings.pop("account_settings", None)
+            settings.pop("accounts_to_set_up", None)
+            brought = account_settings.read_table(theirs)
+            for account in new_accounts:
+                if account["id"] in brought:
+                    self.config.account_settings[account["id"]] = brought[account["id"]]
 
             changed_settings = 0
             for key, value in settings.items():

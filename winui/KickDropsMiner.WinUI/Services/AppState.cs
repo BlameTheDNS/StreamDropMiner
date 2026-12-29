@@ -16,6 +16,51 @@ public sealed class AppState : INotifyPropertyChanged
     public ObservableCollection<AccountItem> AllAccounts { get; } = [];
     private readonly List<AccountItem> _twitchAccounts = [];
     /// <summary>The signed-in Twitch accounts' logins (for Add link's account picker).</summary>
+    // ---- settings per account: what the backend says an account can set, and what each one has ----------
+
+    private JsonElement _accountSettings;
+    private JsonElement _accountOptions;
+    private JsonElement _globalSettings;
+
+    public IEnumerable<JsonElement> OptionsFor(string site) =>
+        _accountOptions.ValueKind == JsonValueKind.Object && _accountOptions.TryGetProperty(site, out var list) ? list.EnumerateArray() : [];
+
+    public System.Text.Json.Nodes.JsonObject GlobalValues(string site) =>
+        _globalSettings.ValueKind == JsonValueKind.Object && _globalSettings.TryGetProperty(site, out var values)
+            ? System.Text.Json.Nodes.JsonObject.Create(values)! : [];
+
+    public System.Text.Json.Nodes.JsonObject AccountValues(string account) =>
+        AccountRow(account) is { } row && row.TryGetProperty("values", out var values) ? System.Text.Json.Nodes.JsonObject.Create(values)! : [];
+
+    public IReadOnlyList<string> OwnKeys(string account) => AccountRow(account) is { } row ? ReadStrings(row, "own") : [];
+
+    /// <summary>Just added: it waits until you chose how it should work.</summary>
+    public bool ToSetUp(string account) => AccountRow(account) is { } row && ReadBool(row, "to_set_up");
+
+    private JsonElement? AccountRow(string account) =>
+        _accountSettings.ValueKind == JsonValueKind.Object && _accountSettings.TryGetProperty(account, out var row) ? row : null;
+
+    /// <summary>What goes wrong, or null when it's saved.</summary>
+    public async Task<string?> SaveAccountSettingsAsync(object change)
+    {
+        var result = await AppServices.Bridge.SendCommandAsync("set_account_settings", change);
+        if (result is not { } answer)
+        {
+            return "Couldn't save this. See Logging.";
+        }
+        if (!ReadBool(answer, "ok"))
+        {
+            return ReadString(answer, "error");
+        }
+        ApplyBackendState(answer);
+        return null;
+    }
+
+    /// <summary>The settings that count for each account that's set up.</summary>
+    private List<JsonElement> EachAccount(string site) => _accountSettings.ValueKind != JsonValueKind.Object ? [] :
+        _accountSettings.EnumerateObject().Where(a => a.Name.StartsWith("twitch:") == (site == "twitch") && !ReadBool(a.Value, "to_set_up"))
+            .Select(a => a.Value.GetProperty("values")).ToList();
+
     public IReadOnlyList<string> TwitchLogins => _twitchAccounts.Select(a => a.Login).Where(l => l.Length > 0).ToList();
     public ObservableCollection<LogEntry> Logs { get; } = [];
 
@@ -438,6 +483,13 @@ public sealed class AppState : INotifyPropertyChanged
             StatusText = status.GetString() ?? "Ready";
         }
 
+        if (root.TryGetProperty("account_settings", out var own) && own.ValueKind == JsonValueKind.Object)
+        {
+            _accountSettings = own.Clone();
+            _accountOptions = root.GetProperty("account_options").Clone();
+            _globalSettings = root.GetProperty("global_settings").Clone();
+        }
+
         if (root.TryGetProperty("settings", out var settings) && settings.ValueKind == JsonValueKind.Object)
         {
             Mute = ReadBool(settings, "mute");
@@ -514,6 +566,12 @@ public sealed class AppState : INotifyPropertyChanged
             }
         }
         SyncAllAccounts();
+        foreach (var account in AllAccounts)
+        {
+            account.ToSetUp = ToSetUp(account.Id);
+            account.OwnCount = OwnKeys(account.Id).Count;
+            account.PointsOn = !account.IsTwitch || AccountValues(account.Id)["twitch_points"]?.GetValue<bool>() != false;
+        }
         SyncProfile();
 
         if (root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
@@ -971,19 +1029,23 @@ public sealed class AppState : INotifyPropertyChanged
     /// <summary>The top of the Dashboard: the button, a card per stream (Kick first, then Twitch), and the reward cases row.</summary>
     private void RebuildNow()
     {
-        var casesOn = FarmRewardCases && AutoClaimRewards;
+        var kickAccounts = EachAccount("kick");
+        var twitchAccounts = EachAccount("twitch");
+        var casesOn = kickAccounts.Any(v => ReadBool(v, "auto_claim_rewards") && ReadString(v, "kick_goal") != "drops");
+        var kickDrops = kickAccounts.Any(v => ReadString(v, "kick_goal") != "cases");
         // Is there something Kick could be watching? Then a stopped queue means the drops are stopped.
         var kickHasWork = Accounts.Count > 0
-            && (casesOn || (KickDrops && Drops.Any(d => !d.IsRewardCase && d.Status is not ("Finished" or "Expired"))));
-        var twitchDropsOn = _twitchAccounts.Count > 0 && !TwitchDropsPaused && TwitchDropsMode != "off";
+            && (casesOn || (kickDrops && Drops.Any(d => !d.IsRewardCase && d.Status is not ("Finished" or "Expired"))));
+        var twitchDropsOn = !TwitchDropsPaused && twitchAccounts.Any(v => ReadString(v, "twitch_drops_mode") != "off");
         DropsRunning = QueueRunning || (twitchDropsOn && !kickHasWork);
         StoppedNote = DropsRunning ? "" : (twitchDropsOn ? "Kick drops are stopped." : "Drops are stopped.")
-            + (_twitchAccounts.Count > 0 && TwitchPoints ? " Twitch channel points keep running." : "");
+            + (twitchAccounts.Any(v => ReadBool(v, "twitch_points")) ? " Twitch channel points keep running." : "");
 
         var many = Accounts.Count > 1;
         DropItem.ShowAccount = many;
         var cards = new List<NowInfo>();
-        var kickGoal = !KickDrops ? "Cases" : casesOn ? "Drops and cases" : "Drops";
+        var kickGoals = kickAccounts.Select(v => ReadString(v, "kick_goal")).Distinct().ToList();
+        var kickGoal = kickGoals.Count > 1 ? "Set per account" : kickGoals.FirstOrDefault() switch { "cases" => "Cases", "drops" => "Drops", _ => "Drops and cases" };
         foreach (var d in ActiveStreams)
         {
             var cases = d.IsRewardCase && d.Cases.Count > 0;
@@ -1009,9 +1071,12 @@ public sealed class AppState : INotifyPropertyChanged
             cards.Add(new NowInfo { Goal = kickGoal, Name = name, Detail = detail, Busy = Accounts.Count > 0 && QueueRunning });
         }
 
-        var twitchGoal = TwitchDropsMode switch { "followed" => "Points", "all" => "Drops", "off" => "Points, no drops", _ => "Points and drops" };
         foreach (var account in _twitchAccounts)
         {
+            var twitchGoal = AccountValues(account.Id)["twitch_drops_mode"]?.GetValue<string>() switch
+            {
+                "followed" => "Points", "all" => "Drops", "games" => "Drops of your games", "off" => "Points, no drops", _ => "Points and drops",
+            };
             var login = account.Login;
             var who = _twitchAccounts.Count > 1 ? $" · {login}" : "";
             var forDrop = _twitchCards.Where(c => c.Login == login).Select(c => c.Card).ToList();

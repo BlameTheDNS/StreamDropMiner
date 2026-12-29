@@ -1,6 +1,7 @@
 """Kick reward cases (daily, weekly, event): checks, claims and history."""
 from __future__ import annotations
 
+from core import account_settings
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
 
 
@@ -26,13 +27,13 @@ class RewardCasesMixin:
         Each account is checked once shortly after start, then only while it is
         watching, timed to when its closest case should be ready.
         """
-        if not getattr(self.config, "auto_claim_rewards", True):
-            return []
         if now - self._started_at < REWARD_FIRST_CHECK_SECONDS:
             return []
         watching = self._watching_accounts()
         with self._lock:
-            account_ids = [account.get("id") for account in self.config.accounts if account.get("id")]
+            account_ids = [account.get("id") for account in self.config.accounts if account.get("id")
+                           and not account_settings.waiting(self.config, account.get("id"))
+                           and account_settings.values(self.config, account.get("id"))["auto_claim_rewards"]]
         due = []
         for account_id in account_ids:
             if account_id in self._reward_running:

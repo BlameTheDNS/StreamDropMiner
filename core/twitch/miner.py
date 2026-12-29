@@ -73,9 +73,12 @@ def drops_mode(settings):
     off       no drops
     followed  Points: only added campaigns take a watch slot; others run when that costs no points
     auto      Both: added campaigns and your games on any channel, others on channels you follow
-    all       Drops: every campaign, on any channel"""
+    all       Drops: every campaign, on any channel
+    games     Only my games: campaigns of your games, on any channel, and nothing else"""
     if not settings.get("twitch_drops", True):
         return "off"
+    if settings.get("twitch_drops_games_only", False):
+        return "games"
     if settings.get("twitch_drops_all", False):
         return "all"
     return "followed" if settings.get("twitch_drops_followed_only", False) else "auto"
@@ -85,6 +88,8 @@ def cares_about(campaign, settings):
     """A campaign you asked for: added, in your priority order, or a game on your auto-add list."""
     games = [str(g).lower() for g in settings.get("auto_add_games") or []]
     picked = {str(i) for i in (settings.get("twitch_added_drops") or []) + (settings.get("twitch_drop_order") or [])}
+    if drops_mode(settings) == "games":
+        return (campaign.get("game") or "").lower() in games
     return campaign["id"] in picked or (campaign.get("game") or "").lower() in games or drops_mode(settings) == "all"
 
 
@@ -103,11 +108,13 @@ def wanted_campaigns(campaigns, settings, now=None):
         if not open_drops(c, now) or (not c.get("connected") and c["id"] not in added):
             continue
         game = (c.get("game") or "").lower()
+        if mode == "games" and game not in games:
+            continue
         key = (order.index(c["id"]) if c["id"] in order else big,
                added.index(c["id"]) if c["id"] in added else big,
                games.index(game) if game in games else big)
         # an added campaign may always use any channel; games on the auto list too unless you chose followed only
-        anywhere = c["id"] in added or mode == "all" or (mode == "auto" and game in games)
+        anywhere = c["id"] in added or mode in ("all", "games") or (mode == "auto" and game in games)
         out.append((key, c.get("ends_at") or "9999", c["id"], c, anywhere))
     out.sort(key=lambda item: item[:3])
     return [(c, anywhere) for *_, c, anywhere in out]

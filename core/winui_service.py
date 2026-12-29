@@ -24,19 +24,21 @@ from core.service.kick_subs import KickSubsMixin
 from core.service.checks import ChecksMixin
 from core.service.following import FollowingMixin
 from core.service.quiet import QuietMixin
+from core.service.own_settings import OwnSettingsMixin
+from core import account_settings
 
 TWITCH_SWITCHES = ("twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks",
-                   "twitch_chat", "twitch_predictions", "twitch_drops", "twitch_drops_all", "twitch_drops_followed_only")
+                   "twitch_chat", "twitch_predictions", "twitch_drops", "twitch_drops_all", "twitch_drops_followed_only",
+                   "twitch_drops_games_only")
 from core.twitch.miner import drops_mode  # noqa: E402
 
-TWITCH_DROP_MODES = {"off": (False, False, False), "followed": (True, False, True),
-                     "auto": (True, False, False), "all": (True, True, False)}  # drops, all, followed only
+from core.account_settings import TWITCH_DROP_MODES  # noqa: E402
 
 
 class WinUIBackend(
     AccountsMixin, QueueMixin, RewardCasesMixin, FarmMixin, ProgressMixin, CampaignsMixin, NotificationsMixin,
     PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin, TwitchMixin, KickSubsMixin, BackupsMixin, ChecksMixin,
-    FollowingMixin, QuietMixin,
+    FollowingMixin, QuietMixin, OwnSettingsMixin,
 ):
     """Small command service that owns queue workers outside any UI toolkit."""
 
@@ -139,6 +141,7 @@ class WinUIBackend(
             "finish_login": self.finish_login,
             "cancel_login": self.cancel_login,
             "update_settings": self.update_settings,
+            "set_account_settings": self.set_account_settings,
             "sync_progress": self.sync_progress,
             "check_accounts": self.check_accounts,
             "reward_history": self.reward_history,
@@ -196,6 +199,9 @@ class WinUIBackend(
                 ] + self._farm_rows(),
                 "reward_cases": self._reward_case_rows(),
                 "twitch_accounts": self.twitch_accounts_state(),
+                "account_settings": self.own_settings_state(),
+                "account_options": account_settings.OPTIONS,
+                "global_settings": {p: account_settings.global_values(self.config, p) for p in ("kick", "twitch")},
                 "settings": {
                     "mute": self.config.mute,
                     "auto_backup": getattr(self.config, "auto_backup", "off"),
@@ -291,8 +297,12 @@ class WinUIBackend(
                 if key in payload:
                     setattr(self.config, key, bool(payload[key]))
             if payload.get("twitch_drops_mode") in TWITCH_DROP_MODES:
-                (self.config.twitch_drops, self.config.twitch_drops_all,
-                 self.config.twitch_drops_followed_only) = TWITCH_DROP_MODES[payload["twitch_drops_mode"]]
+                mode, was = payload["twitch_drops_mode"], account_settings.global_values(self.config, "twitch")["twitch_drops_mode"]
+                for key, value in zip(account_settings.MODE_KEYS, TWITCH_DROP_MODES[mode]):
+                    setattr(self.config, key, value)
+                # Only my games rests in between, so no points; leaving it brings them back
+                if "twitch_points" not in payload and "games" in (mode, was) and mode != was:
+                    self.config.twitch_points = mode != "games"
             for key in ("twitch_added_drops", "twitch_drop_order"):
                 if isinstance(payload.get(key), list):
                     from core.config import _ids
@@ -333,7 +343,7 @@ class WinUIBackend(
                         if name and name.lower() not in {g.lower() for g in games}:
                             games.append(name)
                     setattr(self.config, key, games[:30])
-            if "kick_drops" in payload and bool(payload["kick_drops"]) != self._drops_wanted():
+            if "kick_drops" in payload and bool(payload["kick_drops"]) != self.config.kick_drops:
                 self.config.kick_drops = bool(payload["kick_drops"])
                 self._kick_drops_changed()
             if payload.get("auto_backup") in ("off", *AUTO_BACKUP_SECONDS):
@@ -344,7 +354,7 @@ class WinUIBackend(
                 # A game just chosen: add its drops now instead of at the next 15-minute round.
                 threading.Thread(target=self._auto_add_drops, daemon=True).start()
             self.config.save()
-            if "twitch_points" in payload or "twitch_drops" in payload:
+            if {"twitch_points", "twitch_drops", "twitch_drops_mode"} & set(payload):
                 threading.Thread(target=self._twitch_sync_miners, daemon=True).start()
             if {"twitch_drops", "twitch_drops_all", "twitch_drops_followed_only", "twitch_drops_mode", "twitch_added_drops",
                 "twitch_drop_order", "twitch_favourites", "twitch_games"} & set(payload):

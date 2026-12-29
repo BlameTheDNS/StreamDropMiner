@@ -28,6 +28,13 @@ public sealed partial class SettingRow : UserControl
         }
     }
 
+    /// <summary>Under the name: where an account's setting comes from.</summary>
+    public UIElement? Note
+    {
+        get => NoteSlot.Content as UIElement;
+        set => NoteSlot.Content = value;
+    }
+
     /// <summary>The longer explanation, opened with the "i".</summary>
     public string More
     {

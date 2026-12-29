@@ -156,6 +156,8 @@ function showPage(page) {
 
 // Settings: Kick, Twitch, Notifications, App.
 let settingsTab = "kick";
+const ownPicked = { kick: "", twitch: "" };  // whose settings are open: an account's id, or "" for all accounts
+let ownDrawn = "";
 // Addresses from older versions, so links and bookmarks keep working.
 const OLD_SETTINGS = {
   general: "app", drops: "kick", queue: "kick", player: "kick", "kick/queue": "kick", "kick/player": "kick",
@@ -171,7 +173,7 @@ function showSettingsTab(path) {
     b.classList.toggle("active", b.dataset.tab === tab);
     b.setAttribute("aria-selected", b.dataset.tab === tab ? "true" : "false");
   });
-  document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== tab));
+  renderOwnPick();
   if (tab === "kick" || tab === "twitch") fillGameSuggestions();
   if (tab === "twitch") fillFavouriteSuggestions();
   if (tab === "app") loadBackups();
@@ -255,8 +257,12 @@ function twitchSearching() {
 
 // ---- Dashboard ---------------------------------------------------------------
 
-const twitchDropsOn = () => (state.twitch_accounts || []).length > 0 && !state.settings?.twitch_drops_paused && state.settings?.twitch_drops_mode !== "off";
-const casesOn = () => !!(state.settings?.farm_reward_cases && state.settings?.auto_claim_rewards);
+// The settings that count for each account that's set up (its own ones, and the global ones for the rest).
+const eachAccount = (site) => Object.entries(state.account_settings || {})
+  .filter(([id, row]) => id.startsWith("twitch:") === (site === "twitch") && !row.to_set_up).map(([, row]) => row.values);
+const twitchDropsOn = () => !state.settings?.twitch_drops_paused && eachAccount("twitch").some((v) => v.twitch_drops_mode !== "off");
+const casesOn = () => eachAccount("kick").some((v) => v.auto_claim_rewards && v.kick_goal !== "drops");
+const kickDropsOn = () => eachAccount("kick").some((v) => v.kick_goal !== "cases");
 // "Campaign | Game | rewards | account" is for the log; here the campaign's name is enough.
 const kickName = (item) => item.is_manual_link ? (item.url || "").replace(/^https?:\/\/(www\.)?kick\.com\//, "") || "Link"
   : item.title || String(item.drop || "Drop").split(" | ")[0];
@@ -265,7 +271,7 @@ const isFarm = (item) => String(item.id || "").startsWith("farm:");
 // Is there something Kick could be watching? Then a stopped queue means the drops are stopped.
 function kickHasWork() {
   if (!(state.accounts || []).length) return false;
-  return casesOn() || (state.settings?.kick_drops !== false && (state.items || []).some((i) => !isFarm(i) && !["Finished", "Expired"].includes(i.status)));
+  return casesOn() || (kickDropsOn() && (state.items || []).some((i) => !isFarm(i) && !["Finished", "Expired"].includes(i.status)));
 }
 const dropsRunning = () => !!state.queue_running || (twitchDropsOn() && !kickHasWork());
 
@@ -276,7 +282,7 @@ function renderMain() {
   button.textContent = running ? "Stop drops" : "Start drops";
   button.classList.toggle("primary", !running);
   $("sync").disabled = refreshing || !(state.accounts || []).length && !(state.twitch_accounts || []).length;
-  const points = (state.twitch_accounts || []).length && state.settings?.twitch_points !== false;
+  const points = eachAccount("twitch").some((v) => v.twitch_points);
   $("stopped-note").classList.toggle("hidden", running);
   $("stopped-note").textContent = (twitchDropsOn() ? "Kick drops are stopped." : "Drops are stopped.") + (points ? " Twitch channel points keep running." : "");
   $("now").replaceChildren(...kickCards(), ...twitchCards());
@@ -345,8 +351,13 @@ function nowCard({ site, goal, name, busy, badge, lines, skip }) {
     ...lines.filter(Boolean).map((line) => typeof line === "string" ? h("div", { class: "sub", title: line }, line) : line));
 }
 
-const kickGoalText = () => state.settings?.kick_drops === false ? "Cases" : casesOn() ? "Drops and cases" : "Drops";
-const twitchGoalText = () => ({ followed: "Points", auto: "Points and drops", all: "Drops", off: "Points, no drops" })[state.settings?.twitch_drops_mode || "auto"];
+function goalText(site, key, names) {
+  const goals = [...new Set(eachAccount(site).map((v) => v[key]))];
+  return goals.length > 1 ? "Set per account" : names[goals[0] || state.global_settings?.[site]?.[key]] || "";
+}
+const kickGoalText = () => goalText("kick", "kick_goal", { both: "Drops and cases", drops: "Drops", cases: "Cases" });
+const twitchGoalText = () => goalText("twitch", "twitch_drops_mode",
+  { followed: "Points", auto: "Points and drops", all: "Drops", games: "Drops of your games", off: "Points, no drops" });
 
 function kickCards() {
   const goal = kickGoalText();
@@ -1082,7 +1093,7 @@ function renderTwitchQueue() {
   const rows = shown.map(([c, login]) => {
     const open = c.drops.filter(isOpen);
     const d = open.find((x) => x.current < x.required) || open[0] || c.drops[0] || { name: c.name, current: 0, required: 0 };
-    const fallback = (state.settings?.twitch_drops_mode || "auto") === "auto";
+    const fallback = (state.account_settings?.[`twitch:${login}`]?.values || state.settings || {}).twitch_drops_mode === "auto";
     const claiming = !d.claimed && d.required > 0 && d.current >= d.required;
     const status = paused ? "Stopped" : claiming ? "Claiming…" : c.watching ? `Watching ${c.watching}` : finding.has(login) ? "Starting…" : c.anywhere ? "No channel live" : "In line";
     const tip = claiming ? "Fully watched. Twitch hands it out shortly and it gets claimed then." : c.watching ? "" : c.anywhere ? "No live stream with drops for this game right now."
@@ -1290,10 +1301,12 @@ function drawImport() {
   $("import-sub").textContent = !loginCheck.done ? `Getting your ${site} account ready. You can close this, it goes on by itself.`
     : later ? "The rest comes in by itself." : bad.length ? "Have a look at the sign-in below." : problems ? "The app keeps trying." : `Your ${site} account is all set.`;
   $("login-check-again").classList.toggle("hidden", !loginCheck.done || !problems);
+  $("login-check-settings").classList.remove("hidden");
 }
 
 function drawLoginCheck() {
   if (loginCheck.importing) { drawImport(); return; }
+  $("login-check-settings").classList.add("hidden");
   $("login-check").querySelector(".modal").classList.remove("importing");
   const problems = loginCheck.accounts.reduce((n, a) => n + a.tests.filter((t) => t.state === "bad").length, 0);
   const title = loginCheck.error ? "Couldn't check your accounts" : !loginCheck.done ? "Checking your accounts…"
@@ -1329,6 +1342,7 @@ const closeLoginCheck = () => { $("login-check").classList.add("hidden"); loginC
 $("accounts-check").onclick = () => openLoginCheck();
 $("login-check-again").onclick = () => openLoginCheck(loginCheck.only);
 $("login-check-close").onclick = closeLoginCheck;
+$("login-check-settings").onclick = () => { const id = loginCheck.accounts[0]?.id || loginCheck.only; closeLoginCheck(); openAccountSettings(id); };
 $("login-check").addEventListener("click", (e) => { if (e.target.id === "login-check") closeLoginCheck(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("login-check").classList.contains("hidden")) closeLoginCheck(); });
 
@@ -1455,12 +1469,17 @@ $("logs-clear").onclick = () => {
 // ---- accounts ------------------------------------------------------------------
 
 // Kick and Twitch accounts share one row layout: name, site, status with a detail line, and the same buttons.
-function accountRow({ name, handle, site, badge, badgeClass, detail, signIn, rename, remove }) {
+function accountRow({ id, name, handle, site, badge, badgeClass, detail, signIn, rename, remove }) {
+  const mine = state.account_settings?.[id];
+  if (mine?.to_set_up) { badge = "Choose how it should work"; badgeClass = "expired"; detail = "It waits until then"; }
+  else if (mine?.own.length) detail = [detail, plural(mine.own.length, "own setting")].filter(Boolean).join(" · ");
   return h("tr", {},
     h("td", {}, h("b", {}, name), handle ? h("div", { class: "meta" }, `@${handle}`) : null),
     h("td", {}, h("span", { class: `rarity platform-${site}` }, site === "twitch" ? "Twitch" : "Kick")),
     h("td", {}, h("span", { class: `badge ${badgeClass || ""}` }, badge), detail ? h("div", { class: "meta" }, detail) : null),
     h("td", { style: "text-align:right" },
+      mine?.to_set_up ? h("button", { class: "primary", onclick: () => openSetUp(id) }, "Set up")
+        : h("button", { class: "link", onclick: () => openAccountSettings(id) }, "Settings"),
       h("button", { class: "link", onclick: signIn }, "Sign in again"),
       h("button", { class: "link", onclick: rename }, "Rename"),
       h("button", { class: "link danger", onclick: remove }, "Remove")));
@@ -1474,8 +1493,8 @@ function twitchRow(a) {
     ? [`${a.online} of ${a.channels} followed channels live`, a.watching.length ? `watching ${a.watching.join(", ")}` : ""].filter(Boolean).join(" · ")
     : a.error || "";
   return accountRow({
-    name: a.name, handle: a.login, site: "twitch",
-    badge: TWITCH_STATES[a.state] || "Starting", badgeClass: a.state === "running" ? "active" : a.state === "sign_in" ? "expired" : "",
+    id: a.id, name: a.name, handle: a.login, site: "twitch",
+    badge: a.state === "running" && !a.points ? "Signed in · drops only" : TWITCH_STATES[a.state] || "Starting", badgeClass: a.state === "running" ? "active" : a.state === "sign_in" ? "expired" : "",
     detail: [detail, watching.length ? `drops on ${watching.join(", ")}` : ""].filter(Boolean).join(" · "),
     signIn: startTwitchLogin,
     rename: () => { const name = prompt(`Name shown here (the Twitch account stays @${a.login})`, a.name); if (name) command("twitch_rename_account", { login: a.login, name }); },
@@ -1496,7 +1515,7 @@ async function startTwitchLogin() {
 }
 function twitchLoginDone(event) {
   if (event.login_id !== twitchLoginId) return;
-  if (event.ok) { $("twitch-login").classList.add("hidden"); twitchLoginId = ""; openLoginCheck(`twitch:${event.login}`); }
+  if (event.ok) { $("twitch-login").classList.add("hidden"); twitchLoginId = ""; afterSignIn(`twitch:${event.login}`); }
   else $("twitch-login-status").textContent = event.error || "Sign-in failed.";
 }
 $("twitch-login-start").onclick = startTwitchLogin;
@@ -1528,7 +1547,7 @@ function renderAccounts() {
     const items = (state.items || []).filter((i) => i.account === a.name && !String(i.id || "").startsWith("farm:"));
     const watching = items.filter((i) => i.status === "Watching").map((i) => i.creator).filter(Boolean);
     return accountRow({
-      name: a.name || a.id, handle: a.kick_username || "", site: "kick",
+      id: a.id, name: a.name || a.id, handle: a.kick_username || "", site: "kick",
       badge: a.login_status === "expired" ? "Sign in again" : a.login_status === "ok" || a.cookies_valid ? "Signed in · checked with Kick" : "Sign in again",
       badgeClass: a.login_status === "expired" ? "expired" : a.login_status === "ok" ? "active" : "",
       detail: [`${items.length} drop${items.length === 1 ? "" : "s"} in the queue`, watching.length ? `watching ${watching.join(", ")}` : ""].filter(Boolean).join(" · "),
@@ -1609,7 +1628,7 @@ async function handleLoginResult(result, retryStep) {
   if (result.needs_name || result.step === "name") result = (await askName()) || { ok: false };
   if (result.step === "done" || (result.ok && result.account_id && !result.step)) {
     closeLogin();
-    openLoginCheck(result.account_id);
+    afterSignIn(result.account_id);
     return;
   }
   if (result.step === "code") { loginError(""); loginStep("login-code-form", result.message); return; }
@@ -1667,7 +1686,7 @@ $("login-paste-form").onsubmit = async (event) => {
   if (!result.ok) { loginStep("login-paste-form"); loginError(result.error); return; }
   if (opened.login_id) command("cancel_login", opened);  // the container's own sign-in browser isn't needed anymore
   closeLogin();
-  openLoginCheck(result.account_id);
+  afterSignIn(result.account_id);
 };
 $("login-enter-code").onclick = () => loginStep("login-code-form");
 $("login-use-viewer").onclick = () => loginStep("login-viewer", "Sign in to Kick in the container's browser:");
@@ -1682,7 +1701,7 @@ $("login-finish").onclick = async () => {
   loginError("");
   let result = await command("finish_login", login);
   if (result.needs_name) result = (await askName()) || { ok: false };
-  if (result.ok) { closeLogin(); openLoginCheck(result.account_id); }
+  if (result.ok) { closeLogin(); afterSignIn(result.account_id); }
   else if (result.error) loginError(`${result.error} Finish signing in first, then press Done.`);
 };
 
@@ -1714,6 +1733,7 @@ document.querySelectorAll("[data-setting]").forEach((input) => { input.checked =
   renderNotifyTable(settings);
   renderAutoAdd(settings);
   renderKickGoal(settings);
+  renderOwnPick();
   renderGoal(settings);
   $("notify-state").textContent = set.length ? `Saved: ${set.join(" and ")}. Enter a new key to replace one.` : "Nothing set yet";
   if (document.activeElement !== $("farm-channel")) {
@@ -2630,6 +2650,7 @@ function renderGoal(settings) {
     followed: points ? ["Your channels", "Or a drop you added"] : ["A drop you added", "Others only on channels you follow"],
     auto: ["Drops", "Ones you added, your games, or on a channel you follow"],
     all: ["Drops", "Every campaign, also on the top stream"],
+    games: ["Drops of your games", "On any channel, and nothing else"],
   }[goal];
   [["slot1", first[0]], ["slot1-note", first[1]], ["slot2", channels[0]], ["slot2-note", channels[1]]].forEach(([id, text]) => { $(id).textContent = text; });
   $("favourites").replaceChildren(...favourites.map((name) => h("span", { class: "chip" }, name,
@@ -2660,6 +2681,178 @@ async function addFavourite() {
 }
 $("favourite-add").addEventListener("click", addFavourite);
 $("favourite-input").addEventListener("keydown", (e) => { if (e.key === "Enter") addFavourite(); });
+
+// ---- an account's own settings ---------------------------------------------------------------
+
+// The backend says what an account can set for itself (state.account_options); this page and the questions
+// after a first sign-in are drawn from that list.
+const siteOf = (id) => String(id).startsWith("twitch:") ? "twitch" : "kick";
+const accountName = (id) => siteOf(id) === "twitch"
+  ? (state.twitch_accounts || []).find((a) => a.id === id)?.name || String(id).slice(7)
+  : (state.accounts || []).find((a) => a.id === id)?.name || id;
+
+function openAccountSettings(id) {
+  ownPicked[siteOf(id)] = id;
+  showPage(`settings/${siteOf(id)}`);
+}
+
+function renderOwnPick() {
+  const all = state.account_settings || {}, onSite = settingsTab === "kick" || settingsTab === "twitch";
+  const ids = Object.keys(all).filter((id) => siteOf(id) === settingsTab);
+  if (onSite && !ids.includes(ownPicked[settingsTab])) ownPicked[settingsTab] = "";
+  const picked = onSite ? ownPicked[settingsTab] : "";
+  // with one account that follows everything, global is all there is to choose
+  const show = onSite && (ids.length > 1 || !!picked || ids.some((id) => all[id].own.length));
+  $("own-pick").classList.toggle("hidden", !show);
+  document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== settingsTab || !!picked));
+  $("own-panel").classList.toggle("hidden", !picked);
+  const rows = picked ? all[picked] : null;
+  const look = JSON.stringify([settingsTab, picked, ids.map((id) => [accountName(id), all[id].own.length]), rows, state.settings?.auto_add_account]);
+  if (!show || look === ownDrawn) { if (!show) ownDrawn = ""; return; }  // the same: leave it, someone may be typing
+  ownDrawn = look;
+  const focused = [...$("own-accounts").children].indexOf(document.activeElement);
+  $("own-accounts").replaceChildren(...["", ...ids].map((id) => h("button", {
+    class: id === picked ? "active" : "", "aria-pressed": String(id === picked),
+    onclick: () => { ownPicked[settingsTab] = id; renderOwnPick(); } },
+    id ? accountName(id) : "All accounts", id && all[id].own.length ? h("span", { class: "muted small" }, ` ${all[id].own.length} own`) : null)));
+  if (focused >= 0) $("own-accounts").children[focused]?.focus();
+  const name = picked ? accountName(picked) : "", site = settingsTab === "twitch" ? "Twitch" : "Kick";
+  $("own-hint").textContent = !picked ? `For every ${site} account, unless it has its own setting.`
+    : rows.to_set_up ? `${name} waits until you choose how it should work.`
+    : rows.own.length ? `${name} has ${plural(rows.own.length, "own setting")}. The rest follows All accounts.`
+    : `${name} follows All accounts. What you change here only counts for ${name}.`;
+  if (!picked) { $("own-panel").replaceChildren(); return; }
+  const save = (change) => command("set_account_settings", { id: picked, ...change });
+  $("own-panel").replaceChildren(
+    ...(rows.to_set_up ? [h("div", { class: "row-buttons" }, h("button", { class: "primary", onclick: () => openSetUp(picked) }, "Set up"))] : []),
+    ...(state.account_options?.[settingsTab] || []).map((option) => {
+      const own = rows.own.includes(option.key);
+      return optionRow(option, rows.values[option.key], (value) => save({ values: { [option.key]: value } }),
+        { own, reset: () => save({ reset: [option.key] }) });
+    }),
+    ...(rows.own.length ? [h("div", { class: "row-buttons own-reset" }, h("button", { onclick: () => {
+      if (confirm(`Let ${name} follow All accounts again? Its own settings are removed.`)) save({ reset: "all" });
+    } }, "Use global for everything"))] : []));
+}
+
+// One setting: its label, whose it is, and what you change it with. source is left out in the questions.
+function optionRow(option, value, set, source = null) {
+  const id = `own-${source ? "set" : "ask"}-${option.key}`;
+  const from = source ? h("small", { class: "own-source" }, source.own ? "Own setting" : "Same as all accounts",
+    source.own ? h("button", { class: "link", "aria-label": `${option.label}: use global`, onclick: (e) => { e.preventDefault(); source.reset(); } }, "Use global") : null) : null;
+  const own = source?.own ? " own" : "";
+  const label = (target) => h("div", { class: "set-label" }, target ? h("label", { for: id }, option.label) : option.label, h("small", {}, option.hint), from);
+  if (option.type === "goal") {
+    return h("div", { class: `own-goal${own}` }, h("div", { class: "set-label" }, h("b", {}, option.label), from),
+      h("div", { class: "goals" }, ...option.choices.map((c) => h("button", { type: "button", class: `step${c.key === value ? " active" : ""}`,
+        "aria-pressed": String(c.key === value), onclick: () => set(c.key) }, h("b", {}, c.label), h("span", {}, c.note)))));
+  }
+  if (option.type === "switch") {
+    const box = h("input", { type: "checkbox", id, onchange: (e) => set(e.target.checked) });
+    box.checked = !!value;
+    return h("div", { class: `set-row switch${own}` }, label(true), box);
+  }
+  if (option.type === "channel") {
+    const input = h("input", { id, placeholder: "Top live stream", onchange: (e) => set(e.target.value.trim()) });
+    input.value = String(value || "").replace(/^https?:\/\/(www\.)?kick\.com\//, "");
+    return h("div", { class: `set-row${own}` }, label(true), input);
+  }
+  const list = value || [];
+  const add = () => {
+    let text = input.value.trim();
+    if (option.type === "channels") text = text.replace(/^@|^(https?:\/\/)?(www\.)?twitch\.tv\//gi, "").toLowerCase();
+    if (!text) return;
+    if (option.type === "channels" && !/^\w{1,25}$/.test(text)) { toast(option.label, "That isn't a Twitch channel name."); return; }
+    input.value = "";
+    if (!list.some((x) => x.toLowerCase() === text.toLowerCase())) set([...list, text]);
+  };
+  const input = h("input", { id, maxlength: 200, list: option.type === "games" ? "auto-game-list" : option.type === "channels" ? "favourite-list" : null,
+    placeholder: { games: "Overwatch 2", channels: "Channel name", texts: "giveaway" }[option.type],
+    onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } } });
+  return h("div", { class: `own-list${own}` },
+    h("div", { class: "set-row" }, label(true), h("div", { class: "set-add" }, input, h("button", { type: "button", onclick: add }, "Add"))),
+    h("div", { class: "chips" }, ...list.map((text) => h("span", { class: "chip" }, text,
+      h("button", { type: "button", class: "chip-x", "aria-label": `Remove ${text}`, title: "Remove", onclick: () => set(list.filter((x) => x !== text)) }, "×")))));
+}
+
+// ---- after a first sign-in: global settings, or its own? The account waits for the answer. -----------------
+
+let setUp = null;
+async function afterSignIn(id) {
+  await command("state");
+  if (state.account_settings?.[id]?.to_set_up) openSetUp(id); else openLoginCheck(id);
+}
+function openSetUp(id) {
+  const site = siteOf(id);
+  setUp = { id, site, step: 0, own: false, values: structuredClone(state.global_settings?.[site] || {}), gamesTouched: false };
+  fillGameSuggestions();
+  $("set-up").classList.remove("hidden");
+  drawSetUp();
+  $("set-up-title").focus();
+}
+const closeSetUp = () => { setUp = null; $("set-up").classList.add("hidden"); };
+
+function globalSummary(site) {
+  const v = state.global_settings?.[site] || {}, goal = (state.account_options?.[site] || []).find((o) => o.type === "goal");
+  const games = (site === "twitch" ? v.twitch_games : v.auto_add_games) || [];
+  return [goal?.choices.find((c) => c.key === v[goal.key])?.label, games.length ? plural(games.length, "game") : "no games",
+    site === "twitch" ? `points ${v.twitch_points ? "on" : "off"}` : `cases ${v.auto_claim_rewards ? "on" : "off"}`].filter(Boolean).join(" · ");
+}
+
+function setUpValue(option, value) {
+  const { site, values } = setUp, games = site === "twitch" ? "twitch_games" : "auto_add_games";
+  setUp.values = { ...values, [option.key]: value };
+  if (option.key === games) setUp.gamesTouched = true;
+  if (option.type === "goal") {
+    const globals = state.global_settings?.[site] || {}, only = value === "games";
+    if (!setUp.gamesTouched) setUp.values[games] = only ? [] : [...(globals[games] || [])];
+    // the extras are filled in to fit: an account that's only here for drops does nothing else
+    for (const o of state.account_options[site]) if (o.type === "switch" && site === "twitch") setUp.values[o.key] = only ? false : globals[o.key];
+    if (site === "kick") setUp.values.auto_claim_rewards = value === "drops" ? globals.auto_claim_rewards : true;
+  }
+  $("set-up-error").classList.add("hidden");
+  drawSetUp();
+}
+
+function drawSetUp() {
+  const { id, site, step, own, values } = setUp, name = accountName(id);
+  const options = state.account_options?.[site] || [];
+  $("set-up-title").textContent = step === 0 ? `How should ${name} work?` : step === 1 ? `What should ${name} do?` : "And these?";
+  $("set-up-sub").textContent = step === 0 ? "It waits until you choose. You can change it later in Settings."
+    : step === 1 ? "Only for this account" : "Filled in to fit your choice";
+  const choice = (mine, label, note) => h("button", { type: "button", class: `step${own === mine ? " active" : ""}`, "aria-pressed": String(own === mine),
+    onclick: () => { setUp.own = mine; drawSetUp(); } }, h("b", {}, label), h("span", {}, note));
+  const body = $("set-up-body"), active = body.contains(document.activeElement) ? document.activeElement : null;
+  const at = active ? [...body.querySelectorAll("button, input")].indexOf(active) : -1;
+  body.replaceChildren(...(step === 0
+    ? [h("div", { class: "goals one" }, choice(false, "Use the global settings", globalSummary(site)), choice(true, "Set it up myself", "Only for this account"))]
+    : options.filter((o) => o.step === step).map((o) => optionRow(o, values[o.key], (value) => setUpValue(o, value)))));
+  if (at >= 0) (active.id ? $(active.id) : body.querySelectorAll("button, input")[at])?.focus();
+  $("set-up-back").textContent = step === 0 ? "Later" : "Back";
+  $("set-up-next").textContent = step === 2 || !own ? "Done" : "Next";
+}
+
+$("set-up-back").onclick = () => { if (!setUp.step) { closeSetUp(); return; } setUp.step -= 1; $("set-up-error").classList.add("hidden"); drawSetUp(); };
+$("set-up-next").onclick = async () => {
+  const { id, site, step, own, values } = setUp;
+  if (step === 1 && values.twitch_drops_mode === "games" && !values.twitch_games.length) {
+    $("set-up-error").textContent = "Add a game first.";
+    $("set-up-error").classList.remove("hidden");
+    $("own-ask-twitch_games").focus();
+    return;
+  }
+  if (own && step < 2) { setUp.step += 1; drawSetUp(); $("set-up-title").focus(); return; }
+  // only what differs is its own; the rest keeps following the global settings
+  const globals = state.global_settings?.[site] || {};
+  const mine = own ? Object.fromEntries(Object.entries(values).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(globals[key]))) : {};
+  $("set-up-next").disabled = true;
+  const result = await command("set_account_settings", { id, values: mine, set_up: true });
+  $("set-up-next").disabled = false;
+  if (!result.ok) return;
+  closeSetUp();
+  openLoginCheck(id);
+};
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && setUp) closeSetUp(); });
 
 // ---- following ---------------------------------------------------------------------------
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
+from core import account_settings
 from core.service.drop_history import claimed_rewards
 from core.service.twitch import StreakStore, TokenStore
 from core.twitch import client as tw
@@ -221,7 +222,7 @@ class ChecksMixin:
             return str(len(claimed))
 
         def cases():
-            if not getattr(self.config, "auto_claim_rewards", True):
+            if not account_settings.values(self.config, account_id)["auto_claim_rewards"]:
                 raise Skipped("Off")
             # the reward case loop looks at a new account by itself; only wait for it
             self._wait_for(lambda: account_id in self._reward_checked, deadline)

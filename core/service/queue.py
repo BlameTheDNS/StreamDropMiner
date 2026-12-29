@@ -1,6 +1,7 @@
 """The drop queue: order, lanes, starting and stopping players, saved watch time."""
 from __future__ import annotations
 
+from core import account_settings
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
 
 
@@ -285,8 +286,7 @@ class QueueMixin:
             count = len(self.config.items)
             start_idx = max(0, min(int(start_idx or 0), count))
             order = list(range(start_idx, count)) + list(range(0, start_idx))
-            if not self._drops_wanted():
-                order = []
+            order = [i for i in order if self._drops_wanted(self.config.items[i])]
             now = time.monotonic()
             busy = self._busy_lanes()
             waiting_for_start = False
@@ -375,7 +375,7 @@ class QueueMixin:
                 self._status = f"Waiting for drop start: {self._format_datetime(next_start)}"
                 self._log(f"No started drops available; waiting until {self._format_datetime(next_start)}", "Queue", "")
                 self._schedule_start_wait(next_start)
-            elif self._farm_enabled() and any(self._cookies_valid(a.get("id")) for a in self.config.accounts):
+            elif any(self._farm_enabled(a.get("id")) and self._cookies_valid(a.get("id")) for a in self.config.accounts):
                 # No drops to watch: keep running so reward cases get filled and claimed.
                 self._status = self._farm_waiting_status()
             else:
@@ -386,17 +386,20 @@ class QueueMixin:
                 self._notify("Queue finished", "All drops in the queue are done.", event="queue_finished")
             self._emit_state()
 
-    def _drops_wanted(self):
-        """False with "Only cases": the queue's drops wait and keep their progress."""
-        return bool(getattr(self.config, "kick_drops", True))
+    def _drops_wanted(self, item):
+        """False with "Only cases" (for its account), or before a new account is set up: the drop waits and keeps its progress."""
+        account_id = item.get("account_id") or getattr(self.config, "default_account_id", None)
+        return not account_settings.waiting(self.config, account_id) \
+            and account_settings.values(self.config, account_id)["kick_goal"] != "cases"
 
     def _kick_drops_changed(self):
         """Settings changed what Kick watches while the queue runs (caller holds the lock)."""
         if not self.queue_running:
             return
-        if not self._drops_wanted():
-            self._cancel_start_wait_timer()
-            for item_id, worker in list(self.workers.items()):
+        self._cancel_start_wait_timer()
+        for item_id, worker in list(self.workers.items()):
+            idx = self._find_item_index(item_id)
+            if idx is not None and not self._drops_wanted(self.config.items[idx]):
                 self._save_worker_progress(item_id, "only reward cases are watched now")
                 self._ignored_finishes.add(item_id)
                 self.workers.pop(item_id, None)
@@ -435,13 +438,13 @@ class QueueMixin:
 
     def _start_item_inner(self, item_id):
         with self._lock:
-            if not self.queue_running or item_id in self.workers or not self._drops_wanted():
+            if not self.queue_running or item_id in self.workers:
                 return
             idx = self._find_item_index(item_id)
             if idx is None:
                 return
             item = self.config.items[idx]
-            if self._lane_has_worker(self._lane(item)):
+            if not self._drops_wanted(item) or self._lane_has_worker(self._lane(item)):
                 return
             if item.get("finished") or item.get("claimed"):
                 self._actions.put(("run_after", item_id))
@@ -499,7 +502,7 @@ class QueueMixin:
             if idx is None:
                 return
             item = self.config.items[idx]
-            if self._lane_has_worker(self._lane(item)):
+            if not self._drops_wanted(item) or self._lane_has_worker(self._lane(item)):
                 return
             saved_seconds = self._saved_seconds(item)
             target_seconds = int(item.get("minutes", 0) or 0) * 60
@@ -927,12 +930,12 @@ class QueueMixin:
                 return
             try:
                 with self._lock:
-                    if not self.queue_running or not self._drops_wanted():
+                    if not self.queue_running:
                         continue
                     busy = self._busy_lanes()
                     items = [
                         dict(item) for item in self.config.items
-                        if item.get("id") not in self.workers and self._lane(item) not in busy
+                        if item.get("id") not in self.workers and self._lane(item) not in busy and self._drops_wanted(item)
                     ]
                     idle = not self.workers and not self._starting_lanes
                 if not items:
@@ -984,7 +987,7 @@ class QueueMixin:
                 if not self.config.auto_start or self.queue_running or self._shutting_down:
                     return
                 pending = any(not item.get("finished") and not item.get("claimed") for item in self.config.items)
-                pending = pending or (self._farm_enabled() and bool(self.config.accounts))
+                pending = pending or any(self._farm_enabled(a.get("id")) for a in self.config.accounts)
             if pending:
                 self._log("Auto-start: starting the queue", "Queue", "")
                 self.start_queue()

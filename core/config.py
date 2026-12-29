@@ -133,6 +133,11 @@ def _bet(value):
     return result
 
 
+def _own_settings(value):
+    from core.account_settings import read_table
+    return read_table(value)
+
+
 # name: (default, how a saved value is read back). Order is the order in config.json.
 SETTINGS = {
     "chromedriver_path": (None, _as_is),
@@ -189,6 +194,7 @@ SETTINGS = {
     "twitch_added_drops": ([], _ids),  # campaigns added on Browse drops: farmed first, on any channel
     "twitch_drop_order": ([], _ids),  # your priority order of Twitch campaigns (the arrows on the Dashboard)
     "twitch_drops_followed_only": (False, _flag),
+    "twitch_drops_games_only": (False, _flag),  # only campaigns of twitch_games, on any channel
     "twitch_community_goals": (False, _flag),  # give points to a channel's community goals
     "twitch_favourites": ([], _logins),  # channels watched for points before the others
     "twitch_drops_paused": (False, _flag),
@@ -196,6 +202,8 @@ SETTINGS = {
     "twitch_manual": ([], _as_is),  # Add link: [{id, channel, account, minutes, watched}] Twitch channels to watch  # Stop queue on the Dashboard stops Twitch drops too (points go on)  # drops only on channels you follow (added ones excepted)
     "twitch_bet": (dict(BET_DEFAULTS), _bet),
     "debug": (False, _as_is),
+    "account_settings": ({}, _own_settings),  # {account: {setting: value}}: what an account has for itself
+    "accounts_to_set_up": ([], _ids),  # just added, waiting for how they should work
     "accounts": ([], _as_is),  # tidied in _tidy_accounts()
     "twitch_accounts": ([], _as_is),  # [{login, user_id, name}]; sign-ins are in twitch/accounts/<login>.json
     "default_account_id": (None, _as_is),
@@ -345,11 +353,14 @@ class Config:
             account["kick_username"] = kick_username
         self.accounts.append(account)
         self.default_account_id = self.default_account_id or account_id
+        self.accounts_to_set_up.append(account_id)
         self.save()
         return account_id
 
     def remove_account(self, account_id):
         """Remove an account; its drops move to the (new) default account."""
+        from core.account_settings import forget
+        forget(self, account_id)
         self.accounts = [a for a in self.accounts if a["id"] != account_id]
         if self.default_account_id == account_id:
             self.default_account_id = self.accounts[0]["id"] if self.accounts else None
