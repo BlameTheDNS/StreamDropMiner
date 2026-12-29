@@ -176,7 +176,7 @@ public sealed partial class AboutPage : Page
     private static bool Soon(DateTimeOffset? ends) => ends is { } at && at > DateTimeOffset.Now && at < DateTimeOffset.Now.AddDays(7);
 
     /// <summary>A dot for the site, one short line, and a button only when you can do something.</summary>
-    private static Border OverviewRow(string site, string title, string note, double? percent = null, Button? action = null)
+    private static Border OverviewRow(string site, string title, string note, double? percent = null, FrameworkElement? action = null)
     {
         var grid = new Grid { ColumnSpacing = 12, MinHeight = 46, Padding = new Thickness(4, 6, 4, 6) };
         foreach (var width in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
@@ -681,7 +681,7 @@ public sealed partial class AboutPage : Page
         });
         foreach (var d in _allClaimed ? list : list.Take(24))
         {
-            ClaimedList.Children.Add(OverviewRow("twitch", d.Reward, Joined(" \u00B7 ", d.Game, d.ClaimedAt?.ToLocalTime().ToString("d MMM yyyy, HH:mm") ?? "")));
+            ClaimedList.Children.Add(OverviewRow("twitch", d.RewardText, Joined(" \u00B7 ", d.Game, d.ClaimedAt?.ToLocalTime().ToString("d MMM yyyy, HH:mm") ?? ""), null, AboutLink(d.Link)));
         }
         if (list.Count > 24)
         {
@@ -759,7 +759,15 @@ public sealed partial class AboutPage : Page
         }
         var allowed = c.TryGetProperty("allowed", out var al) && al.ValueKind == JsonValueKind.Array ? al.EnumerateArray().Select(a => Str(a, "name")).ToList() : null;
         yield return "Channels: " + (allowed is null ? "any channel with drops" : string.Join(", ", allowed.Take(6)) + (allowed.Count > 6 ? $" +{allowed.Count - 6}" : ""));
+        if (AboutLink(Str(c, "details_url")) is { } about)
+        {
+            yield return about;
+        }
     }
+
+    /// <summary>"About this drop", when Twitch gave a web page for it.</summary>
+    private static HyperlinkButton? AboutLink(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? new HyperlinkButton { Content = "About this drop", NavigateUri = uri } : null;
 
     private static Button LinkButton(Uri uri)
     {

@@ -1109,7 +1109,7 @@ class TwitchMiner:
             self.campaigns = fresh
             self._drops_synced = datetime.now(timezone.utc).isoformat()
         self._target_at = 0  # pick the drop channel again now that the campaigns are known
-        listed = sorted((e["id"], e["at"]) for e in claimed)
+        listed = sorted((e["id"], e["at"], e.get("count") or 0) for e in claimed)
         added = 0
         if read and claimed and listed != self._history_seen:
             benefits = {b["id"]: (c, b) for c in campaigns for d in c["drops"] for b in d["benefits"] if b["id"]}
@@ -1159,14 +1159,15 @@ class TwitchMiner:
         entry = {"key": f"twitch|{self.login}|{event['id']}", "platform": "twitch", "account_id": f"twitch:{self.login}",
                  "account": self.login, "reward": event["name"], "image": event["image"], "campaign_id": "",
                  "campaign": event["name"], "game": event["game"], "game_image": "", "claimed_at": event["at"],
-                 "campaign_starts_at": "", "campaign_ends_at": "", "by_miner": False}
+                 "campaign_starts_at": "", "campaign_ends_at": "", "by_miner": False, "link": "",
+                 "count": event.get("count") or 0}
         found = (benefits or {}).get(event["id"])
         if found:
             c, b = found
             entry.update(reward=b["name"] or entry["reward"], image=b["image"] or entry["image"], campaign_id=c["id"],
                          campaign=c["name"] or entry["campaign"], game=c["game"] or entry["game"],
                          game_image=box_art(c["game_image"]), campaign_starts_at=c["starts_at"],
-                         campaign_ends_at=c["ends_at"])
+                         campaign_ends_at=c["ends_at"], link=c.get("details_url") or "")
         return entry
 
     def _claim_ready(self):
@@ -1196,7 +1197,7 @@ class TwitchMiner:
                         "account_id": f"twitch:{self.login}", "account": self.login, "reward": b["name"],
                         "image": b["image"] or image, "campaign_id": c["id"], "campaign": c["name"], "game": c["game"],
                         "game_image": box_art(c["game_image"]), "claimed_at": now, "campaign_starts_at": c["starts_at"],
-                        "campaign_ends_at": c["ends_at"], "by_miner": True}
+                        "campaign_ends_at": c["ends_at"], "by_miner": True, "link": c.get("details_url") or ""}
                        for b in (d["benefits"] or [{"id": d["id"], "name": d["name"], "image": ""}])]
             self.on_claimed(entries, False)
         if ready:

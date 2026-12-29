@@ -80,6 +80,13 @@ class DropHistoryTests(unittest.TestCase):
         self.assertEqual(0, backend._add_drop_entries([row("b1", "11:45", image="h.png", game="Rust")]))
         self.assertEqual(2, len(backend._drop_history))
 
+    def test_link_and_count_reach_a_saved_row(self):
+        backend = self.make()
+        row = {"key": "twitch|me|b1", "platform": "twitch", "reward": "Unit", "claimed_at": "2026-12-01T10:00:00+00:00", "count": 1}
+        backend._add_drop_entries([row])
+        self.assertEqual(0, backend._add_drop_entries([dict(row, count=2, link="https://example.test/news")]))
+        self.assertEqual((2, "https://example.test/news"), tuple(backend._drop_history[0][k] for k in ("count", "link")))
+
     def test_each_reward_is_recorded_once(self):
         backend = self.make()
         pair = (campaign("c1"), reward("r1"))

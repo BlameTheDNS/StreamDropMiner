@@ -837,7 +837,8 @@ function twitchDropRow(c, account) {
       image: d.benefits?.[0]?.image, name: d.name, color: "--twitch", done: d.claimed || (d.required > 0 && d.current >= d.required),
       note: d.claimed ? "Claimed" : d.subs ? `needs ${plural(d.subs, "sub")}` : `${d.current} / ${d.required} min`,
       percent: d.subs || d.claimed ? null : d.required ? d.current * 100 / d.required : 0,
-    })), h("p", { class: "muted small" }, `Channels: ${channels}`)],
+    })), h("p", { class: "muted small" }, `Channels: ${channels}`),
+      ...(webLink(c.details_url) ? [h("p", { class: "small" }, h("a", { href: c.details_url, target: "_blank", rel: "noopener" }, "About this drop"))] : [])],
   });
 }
 
@@ -976,6 +977,11 @@ function renderDropImport() {
   }));
 }
 
+// A drop's name: with a link to its own page when Twitch gave one, and how many times you got it.
+const webLink = (url) => (/^https?:\/\//i.test(url || "") ? url : "");
+const dropName = (d) => h("span", {}, webLink(d.link) ? h("a", { href: d.link, target: "_blank", rel: "noopener", title: "About this drop" }, d.reward || "Reward") : d.reward || "Reward",
+  d.count > 1 ? h("span", { class: "drop-count", title: `You got this ${d.count} times` }, `${d.count}×`) : null);
+
 // Twitch tab: everything you ever claimed there, newest first.
 let showAllClaimed = false;
 function renderClaimedList() {
@@ -986,7 +992,7 @@ function renderClaimedList() {
   const shown = showAllClaimed ? list : list.slice(0, 24);
   $("twitch-claimed").replaceChildren(...(!list.length ? [] : [
     h("h2", { class: "group-title" }, `Claimed (${list.length})`),
-    h("div", { class: "claimed-grid" }, ...shown.map((d) => rewardLine({ image: imageUrl(d.image || d.game_image), name: d.reward || "Reward",
+    h("div", { class: "claimed-grid" }, ...shown.map((d) => rewardLine({ image: imageUrl(d.image || d.game_image), name: dropName(d),
       note: [d.game, dropTime(d.claimed_at, d)].filter(Boolean).join(" · ") }))),
     list.length > 24 ? h("button", { onclick: () => { showAllClaimed = !showAllClaimed; renderClaimedList(); } }, showAllClaimed ? "Show fewer" : `Show all ${list.length}`) : null,
   ].filter(Boolean)));
@@ -1214,7 +1220,7 @@ function renderDropRows() {
     const platformName = d.platform === "twitch" ? "Twitch" : "Kick";
     return h("tr", {},
       h("td", { style: "width:52px" }, image ? h("img", { class: "thumb drop-thumb", src: image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : h("div", { class: "thumb drop-thumb" })),
-      h("td", {}, h("b", {}, d.reward || ""), h("div", { class: "url" }, d.campaign || ""),
+      h("td", {}, h("b", {}, dropName(d)), h("div", { class: "url" }, d.campaign || ""),
         h("div", { class: "url drop-more" }, [d.game, d.account].filter(Boolean).join(" · "))),
       h("td", { class: "wide-only" }, d.game || ""),
       h("td", { class: "wide-only" }, d.account || ""),

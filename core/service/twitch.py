@@ -530,7 +530,7 @@ class TwitchMixin:
             c = gone.setdefault(cid, {
                 "id": cid, "name": e.get("campaign") or "", "game": e.get("game") or "", "game_id": "",
                 "game_image": e.get("game_image") or "", "starts_at": e.get("campaign_starts_at") or "",
-                "ends_at": e["campaign_ends_at"], "connected": True, "link_url": "", "allowed": None, "drops": [],
+                "ends_at": e["campaign_ends_at"], "connected": True, "link_url": "", "details_url": e.get("link") or "", "allowed": None, "drops": [],
                 "watching": "", "wanted": False, "anywhere": False, "added": False, "priority": 0, "cares": False,
                 "upcoming": False})
             c["drops"].append(self._claimed_drop(e))

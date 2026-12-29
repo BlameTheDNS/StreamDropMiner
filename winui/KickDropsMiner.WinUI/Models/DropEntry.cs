@@ -10,6 +10,14 @@ public sealed class DropEntry
 {
     public string Reward { get; init; } = "";
     public string Campaign { get; init; } = "";
+    /// <summary>The drop's own page, when Twitch gave one.</summary>
+    public string Link { get; init; } = "";
+    /// <summary>How many times you got it, as Twitch counts; 0 when unknown.</summary>
+    public int Count { get; init; }
+    public Uri? LinkUri => Uri.TryCreate(Link, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? uri : null;
+    public Microsoft.UI.Xaml.Visibility LinkVisibility => LinkUri is null ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+    public Microsoft.UI.Xaml.Visibility PlainVisibility => LinkUri is null ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+    public string RewardText => Count > 1 ? $"{Reward}  {Count}\u00D7" : Reward;
     public string Game { get; init; } = "";
     public string Account { get; init; } = "";
     public string Platform { get; init; } = "kick";

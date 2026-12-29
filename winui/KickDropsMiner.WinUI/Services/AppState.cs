@@ -192,6 +192,8 @@ public sealed class AppState : INotifyPropertyChanged
             {
                 Reward = ReadString(entry, "reward"),
                 Campaign = ReadString(entry, "campaign"),
+                Link = ReadString(entry, "link"),
+                Count = entry.TryGetProperty("count", out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out var times) ? times : 0,
                 Game = ReadString(entry, "game"),
                 Account = ReadString(entry, "account"),
                 Platform = string.IsNullOrEmpty(ReadString(entry, "platform")) ? "kick" : ReadString(entry, "platform"),

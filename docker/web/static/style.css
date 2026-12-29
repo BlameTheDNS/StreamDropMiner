@@ -509,6 +509,9 @@ tr.clickable:hover { background: var(--surface-2); }
 .import-line .spinner { flex: none; }
 #twitch-claimed .group-title:first-child { margin-top: 22px; }
 .claimed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 18px; margin-bottom: 14px; }
+.claimed-grid a, #drop-history a { color: inherit; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.drop-more-info p a, #overview p a { color: var(--accent); }
+.drop-count { margin-left: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; }
 .claimed-grid .tw-drop > div > div > .small { display: block; }
 
 /* Signing in with a login code: what do you have? */

@@ -194,7 +194,7 @@ class DropHistoryMixin:
                 for field, value in e.items():
                     if field in ("key", "claimed_at", "by_miner") or not value:
                         continue
-                    if not old.get(field) or (bare and field in ("reward", "campaign", "image", "game", "game_image",
+                    if not old.get(field) or field == "count" or (bare and field in ("reward", "campaign", "image", "game", "game_image",
                                                                   "campaign_id", "campaign_starts_at", "campaign_ends_at")):
                         if old.get(field) != value:
                             old[field] = value

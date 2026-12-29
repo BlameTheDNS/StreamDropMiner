@@ -53,6 +53,12 @@ OPS = {
 }
 
 
+def _web_link(value):
+    """The address, or "" when it isn't a web page."""
+    text = str(value or "").strip()
+    return text if text.lower().startswith(("https://", "http://")) else ""
+
+
 def _iso(value):
     return str(value or "")
 
@@ -88,6 +94,7 @@ def parse_campaign(raw):
             "game_slug": game.get("slug") or "", "game_image": game.get("boxArtURL") or "",
             "image": raw.get("imageURL") or "", "starts_at": _iso(raw.get("startAt")), "ends_at": _iso(raw.get("endAt")),
             "connected": bool(dig(raw, "self", "isAccountConnected")), "link_url": raw.get("accountLinkURL") or "",
+            "details_url": _web_link(raw.get("detailsURL")),
             "allowed": allowed, "drops": drops}
 
 
@@ -478,7 +485,7 @@ class TwitchClient:
 
     # The drops calls send their query text: Twitch changed the saved (persisted) versions, which
     # stopped returning the campaign list. These field names are checked against Twitch's schema.
-    _CAMPAIGN_FIELDS = ("id name status startAt endAt imageURL accountLinkURL self{isAccountConnected} "
+    _CAMPAIGN_FIELDS = ("id name status startAt endAt imageURL accountLinkURL detailsURL self{isAccountConnected} "
                         "game{id displayName slug boxArtURL}")
     _DASHBOARD = "query{currentUser{id dropCampaigns{" + _CAMPAIGN_FIELDS + "}}}"
     _DETAILS = ("query($user:ID!,$id:ID!){user(id:$user){dropCampaign(id:$id){" + _CAMPAIGN_FIELDS +
@@ -486,7 +493,7 @@ class TwitchClient:
                 " requiredSubs startAt endAt benefitEdges{benefit{id name imageAssetURL}}}}}}")
     _INVENTORY = ("query{currentUser{inventory{dropCampaignsInProgress{id timeBasedDrops{id "
                   "self{currentMinutesWatched dropInstanceID isClaimed}}} "
-                  "gameEventDrops{id name imageURL lastAwardedAt game{name}}}}}")
+                  "gameEventDrops{id name imageURL lastAwardedAt totalCount game{name}}}}}")
     _CLAIM = "mutation($input:ClaimDropRewardsInput!){claimDropRewards(input:$input){status}}"
 
     def query_many(self, text, variable_sets):
@@ -632,7 +639,7 @@ class TwitchClient:
                                              "instance_id": me.get("dropInstanceID") or "",
                                              "campaign_id": str(campaign.get("id") or "")}
         claimed = [{"id": str(e.get("id") or ""), "name": e.get("name") or "", "image": e.get("imageURL") or "",
-                    "game": dig(e, "game", "name") or "", "at": _iso(e.get("lastAwardedAt"))}
+                    "game": dig(e, "game", "name") or "", "at": _iso(e.get("lastAwardedAt")), "count": int(e.get("totalCount") or 0)}
                    for e in inventory.get("gameEventDrops") or [] if e.get("id")]
         return progress, claimed
 
