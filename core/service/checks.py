@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
+from core.service.drop_history import claimed_rewards
 from core.service.twitch import StreakStore, TokenStore
 from core.twitch import client as tw
 from core.twitch.miner import TwitchMiner
@@ -11,6 +12,12 @@ from core.twitch.miner import TwitchMiner
 KICK_TESTS = (("login", "Login accepted"), ("watch", "Kick lets it watch"), ("progress", "Drop progress loads"))
 TWITCH_TESTS = (("login", "Login accepted"), ("follows", "Followed channels load"), ("watch", "Watch time counts"),
                 ("live", "Live connection is up"))
+# After adding an account the same pop-up shows its data coming in.
+KICK_IMPORTS = (("in_profile", "Level and watch streak"), ("in_drops", "Claimed drops"), ("in_cases", "Reward cases"),
+                ("in_subs", "Subscriptions"))
+TWITCH_IMPORTS = (("in_channels", "Followed channels"), ("in_points", "Channel points"), ("in_drops", "Drop campaigns"),
+                  ("in_claimed", "Claimed drops"), ("in_subs", "Subscriptions"))
+IMPORT_WAIT_SECONDS = 90  # for all of an account's data together; what isn't in by then comes in later
 LIVE_WAIT_SECONDS = 30  # a miner that just started needs a moment for its live connection
 
 
@@ -26,9 +33,10 @@ class ChecksMixin:
     """Part of WinUIBackend: the tests behind Check logins."""
 
     def check_accounts(self, payload=None):
-        """Test every account, or {"only": id}. Each step goes out as a login_check event with the check_id given."""
+        """Test every account, or {"only": id}; {"import": true} also follows its data coming in. Each step goes out as a login_check event with the check_id given."""
         payload = payload or {}
         only, check_id = str(payload.get("only") or "").lower(), payload.get("check_id") or ""
+        importing = bool(payload.get("import") and only)
         with self._lock:
             kick = [(a["id"], a.get("name") or a["id"]) for a in self.config.accounts if a.get("id")]
         found = [(i, name, "kick", KICK_TESTS, self._check_kick, i) for i, name in kick]
@@ -36,7 +44,9 @@ class ChecksMixin:
                    self._check_twitch, a["login"]) for a in self._twitch_accounts() if a.get("login")]
         found = [f for f in found if not only or str(f[0]).lower() == only]
         rows = [{"id": i, "name": name, "platform": site,
-                 "tests": [{"key": key, "label": label, "state": "wait", "note": ""} for key, label in tests]}
+                 "tests": [{"key": key, "label": label, "state": "wait", "note": ""} for key, label in tests],
+                 "imports": [{"key": key, "label": label, "state": "wait", "note": ""}
+                             for key, label in (KICK_IMPORTS if site == "kick" else TWITCH_IMPORTS) if importing]}
                 for i, name, site, tests, _run, _arg in found]
         lock = threading.Lock()
 
@@ -44,7 +54,7 @@ class ChecksMixin:
             self.emit({"type": "login_check", "check_id": check_id, "done": done, "accounts": copy.deepcopy(rows)})
 
         def test(row, run, arg):
-            tests = {t["key"]: t for t in row["tests"]}
+            tests = {t["key"]: t for t in row["tests"] + row["imports"]}
 
             def step(key, work):
                 """Runs one test; True when it passed."""
@@ -63,13 +73,14 @@ class ChecksMixin:
                 return False
 
             try:
-                run(arg, step)
+                if run(arg, step) and importing:
+                    (self._import_kick if row["platform"] == "kick" else self._import_twitch)(arg, step)
             except Exception as exc:
                 debug_print(f"DEBUG: Login check failed: {exc}")
             with lock:
-                for t in row["tests"]:
+                for t in tests.values():
                     if t["state"] in ("wait", "run"):
-                        t.update(state="skip", note="Not tested")
+                        t.update(state="skip", note="Not read" if t["key"].startswith("in_") else "Not tested")
                 tell()
 
         with lock:
@@ -108,6 +119,8 @@ class ChecksMixin:
         if step("login", login):
             step("watch", watch)
             step("progress", progress)
+            return True
+        return False
 
     def _check_twitch(self, login, step):
         miner = self._twitch_miners.get(login)
@@ -138,3 +151,88 @@ class ChecksMixin:
             step("follows", follows)
             step("watch", clients[0].check_watch_time)
             step("live", live)
+            return True
+        return False
+
+    # ---- an added account's data coming in ---------------------------------------------------
+
+    @staticmethod
+    def _wait_for(ready, deadline):
+        """ready() until it gives something; Skipped when that takes too long."""
+        while True:
+            found = ready()
+            if found:
+                return found
+            if time.monotonic() >= deadline:
+                raise Skipped("Still coming in")
+            time.sleep(0.25)
+
+    def _import_twitch(self, login, step):
+        deadline = time.monotonic() + IMPORT_WAIT_SECONDS
+
+        def part(key):
+            def ready():
+                miner = self._twitch_miners.get(login)
+                if not miner:
+                    raise Skipped("Twitch points and drops are off")
+                state, note = miner.loaded.get(key) or ("", "")
+                if not state and miner.state in ("sign_in", "stopped"):
+                    raise CheckFailed(miner.error or "Twitch stopped answering. Check the login again.")
+                return (state, note) if state else None
+
+            def work():
+                state, note = self._wait_for(ready, deadline)
+                if state == "bad":
+                    raise CheckFailed(note)
+                if state == "skip":
+                    raise Skipped(note)
+                return note
+            return work
+
+        for key in ("channels", "points", "drops", "claimed"):
+            step(f"in_{key}", part(key))
+        subs = part("subs")
+        step("in_subs", lambda: subs() or self._sub_count("twitch", login))
+
+    def _sub_count(self, platform, account):
+        account = str(account).lower()
+        return str(sum(1 for e in self.subscriptions()["history"]
+                       if e["platform"] == platform and str(e["account"]).lower() == account))
+
+    def _import_kick(self, account_id, step):
+        deadline = time.monotonic() + IMPORT_WAIT_SECONDS
+        name = self._account_name(account_id)
+
+        def profile():
+            entry = self._account_checks.get(account_id) or {}
+            parts = [f"Level {entry['level']}"] if entry.get("level") is not None else []
+            if entry.get("streak") is not None:
+                parts.append(f"{entry['streak']} day streak")
+            if not parts:
+                raise Skipped("Kick doesn't show them now")
+            return " \u00b7 ".join(parts)
+
+        def drops():
+            status, answer = kick_api_request(DROPS_PROGRESS_URL, account_id=account_id, auth=True)
+            if status != 200 or not isinstance(answer, dict) or not isinstance(answer.get("data"), list):
+                raise CheckFailed("Kick didn't give your drops. The app tries again by itself.")
+            claimed = claimed_rewards(answer["data"])
+            self._record_drops(account_id, claimed)
+            return str(len(claimed))
+
+        def cases():
+            if not getattr(self.config, "auto_claim_rewards", True):
+                raise Skipped("Off")
+            # the reward case loop looks at a new account by itself; only wait for it
+            self._wait_for(lambda: account_id in self._reward_checked, deadline)
+            return f"{len(self._reward_open.get(account_id) or [])} open"
+
+        def subs():
+            if self._sync_kick_subs(account_id, name) is None:
+                raise CheckFailed("Kick didn't give your subs. The app tries again by itself.")
+            return self._sub_count("kick", name)
+
+        step("in_profile", profile)
+        step("in_drops", drops)
+        step("in_cases", cases)
+        step("in_subs", subs)

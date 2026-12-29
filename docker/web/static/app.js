@@ -1254,7 +1254,47 @@ function checkAccountRow(a) {
   return row;
 }
 
+// After adding an account: its data coming in, line by line. Lines are kept, so the loading circle turns on undisturbed.
+const importLines = new Map();
+function drawImport() {
+  const a = loginCheck.accounts[0], list = $("login-check-list");
+  $("login-check").querySelector(".modal").classList.toggle("importing", !!a);
+  if (!a) { $("login-check-title").textContent = loginCheck.done ? "Couldn't check this account" : "Signing in…"; list.replaceChildren(); importLines.clear(); return; }
+  const busy = (t) => t.state === "run" || t.state === "wait";
+  const bad = a.tests.filter((t) => t.state === "bad"), left = a.tests.filter(busy).length;
+  const lines = [{ key: "login", label: bad.length ? "Sign-in has a problem" : left ? "Checking the sign-in" : "Sign-in works", state: bad.length ? "bad" : left ? "run" : "ok",
+    note: bad.length ? bad.map((t) => `${t.label}: ${t.note}`).join("\n") : left ? `${a.tests.length - left} of ${a.tests.length}` : "" }, ...a.imports];
+  const all = [...a.tests, ...a.imports], ready = all.filter((t) => !busy(t)).length;
+  const problems = lines.filter((l) => l.state === "bad").length, site = a.platform === "twitch" ? "Twitch" : "Kick";
+  if (!importLines.size) {
+    list.replaceChildren(
+      h("div", { class: "import-who" }, h("span", { class: `import-avatar ${a.platform}`, "aria-hidden": "true" }, a.name.slice(0, 1).toUpperCase()), h("span", { class: "muted", id: "import-sub" })),
+      h("div", { class: "bar import-bar" }, h("span", { id: "import-done", class: a.platform })),
+      ...lines.map((l) => { const row = h("div", { class: "import-row" }); importLines.set(l.key, { row, shown: "" }); return row; }));
+  }
+  for (const l of lines) {
+    const line = importLines.get(l.key), look = `${l.state}|${l.label}|${l.note}`;
+    if (!line || line.shown === look) continue;
+    const same = line.shown.split("|")[0] === l.state;
+    const icon = same ? line.row.firstChild : checkIcon(l.state);
+    line.shown = look;
+    line.row.className = `import-row ${l.state}`;
+    const parts = [h("span", { class: "import-label" }, l.label),
+      l.state === "bad" ? h("div", { class: "check-problem" }, l.note) : h("span", { class: l.state === "ok" && l.key !== "login" ? "" : "muted" }, l.state === "run" && l.key !== "login" ? "Reading…" : l.note)];
+    if (same) { while (line.row.children.length > 1) line.row.lastChild.remove(); line.row.append(...parts); } else line.row.replaceChildren(icon, ...parts);
+  }
+  $("import-done").style.width = `${Math.round(ready * 100 / all.length)}%`;
+  const title = problems && loginCheck.done ? `${plural(problems, "problem")} found` : loginCheck.done ? `${a.name} is ready` : `Welcome, ${a.name}`;
+  if ($("login-check-title").textContent !== title) $("login-check-title").textContent = title;
+  const later = a.imports.some((t) => t.note === "Still coming in");
+  $("import-sub").textContent = !loginCheck.done ? `Getting your ${site} account ready. You can close this, it goes on by itself.`
+    : later ? "The rest comes in by itself." : bad.length ? "Have a look at the sign-in below." : problems ? "The app keeps trying." : `Your ${site} account is all set.`;
+  $("login-check-again").classList.toggle("hidden", !loginCheck.done || !problems);
+}
+
 function drawLoginCheck() {
+  if (loginCheck.importing) { drawImport(); return; }
+  $("login-check").querySelector(".modal").classList.remove("importing");
   const problems = loginCheck.accounts.reduce((n, a) => n + a.tests.filter((t) => t.state === "bad").length, 0);
   const title = loginCheck.error ? "Couldn't check your accounts" : !loginCheck.done ? "Checking your accounts…"
     : !loginCheck.accounts.length ? "No accounts yet" : problems ? `${plural(problems, "problem")} found` : "Everything works";
@@ -1266,14 +1306,15 @@ function drawLoginCheck() {
 }
 
 // only: one account's id (after adding it); without it every account.
-async function openLoginCheck(only = "") {
+async function openLoginCheck(only = "", importing = !!only) {
   const id = Math.random().toString(36).slice(2);
-  loginCheck = { id, only, accounts: [], done: false };
+  loginCheck = { id, only, importing, accounts: [], done: false };
+  importLines.clear();
   checkOpen.clear();
   drawLoginCheck();
   $("login-check").classList.remove("hidden");
   $("login-check-close").focus();
-  const result = await command("check_accounts", { check_id: id, only });
+  const result = await command("check_accounts", { check_id: id, only, import: importing });
   if (loginCheck.id !== id) return;
   // the answer has everything too, in case the live connection to this page missed a step
   loginCheck = { ...loginCheck, accounts: result.checks || loginCheck.accounts, done: true, error: !result.ok };
