@@ -467,15 +467,24 @@ class TwitchMixin:
                 pass
 
     def _twitch_drops_import(self, login, state, found=0, added=0):
-        """Tell the pages how reading your claimed drops goes: reading, done or failed."""
+        """Show an account's first import of its claimed drops as it happens: reading, done or failed.
+        Later checks add new ones without telling."""
         with self._lock:
             imports = self.__dict__.setdefault("_twitch_imports", {})
-            now = dict(imports.get(login) or {"login": login, "found": 0, "added": 0, "at": ""}, state=state)
-            if state == "done":
-                now.update(found=found, added=added, at=datetime.now(timezone.utc).isoformat())
-                now["kept"] = sum(1 for e in getattr(self, "_drop_history", None) or []
-                                  if e.get("account_id") == f"twitch:{login}")
-            imports[login] = now
+            now = imports.get(login)
+            if state == "reading":
+                # rows from Twitch itself have a picture; the ones from the old miner's log don't
+                if any(e.get("account_id") == f"twitch:{login}" and e.get("image") and not e.get("by_miner")
+                       for e in getattr(self, "_drop_history", None) or []):
+                    if imports.pop(login, None) is None:
+                        return
+                    now = {"login": login, "state": "hidden"}
+                else:
+                    now = imports[login] = {"login": login, "state": "reading", "found": 0, "added": 0}
+            elif now is None:
+                return
+            else:
+                now = imports[login] = dict(now, state=state, found=found, added=added)
         try:
             self.emit({"type": "drop_import", "import": dict(now)})
         except Exception:

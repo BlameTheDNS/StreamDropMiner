@@ -963,17 +963,16 @@ function renderOverview() {
   $("overview").replaceChildren(...(nodes.length ? nodes : [h("p", { class: "empty muted" }, "Nothing going on right now. The Kick and Twitch tabs have every campaign.")]));
 }
 
-// Twitch tab: what comes in from your Twitch inventory, as it happens.
+// Twitch tab: the first import of your claimed drops, as it happens. Gone at the next check.
 function renderDropImport() {
   const pick = $("twitch-drops-account").value;
-  const shown = dropImports.filter((i) => !pick || i.login === pick);
+  const shown = dropImports.filter((i) => i.state !== "hidden" && (!pick || i.login === pick));
   $("drop-import").classList.toggle("hidden", !shown.length);
   $("drop-import").replaceChildren(...shown.map((i) => {
     const who = shown.length > 1 ? `${i.login}: ` : "";
-    const at = i.at ? new Date(i.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "";
     if (i.state === "reading") return h("div", {}, h("span", { class: "spinner", "aria-hidden": "true" }), `${who}Reading your claimed drops from Twitch…`);
     if (i.state === "failed") return h("div", {}, `${who}Couldn't read your claimed drops from Twitch. Trying again at the next check.`);
-    return h("div", {}, `${who}Twitch lists ${i.found} claimed drops · ${i.added ? `${i.added} new` : "nothing new"} · ${i.kept} saved here${at ? ` · checked ${at}` : ""}`);
+    return h("div", {}, `${who}Imported ${i.added} claimed drops from Twitch.`);
   }));
 }
 

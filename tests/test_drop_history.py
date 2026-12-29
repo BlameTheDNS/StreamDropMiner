@@ -80,6 +80,15 @@ class DropHistoryTests(unittest.TestCase):
         self.assertEqual(0, backend._add_drop_entries([row("b1", "11:45", image="h.png", game="Rust")]))
         self.assertEqual(2, len(backend._drop_history))
 
+    def test_the_old_log_puts_rewards_together_or_uses_the_drops_name(self):
+        backend = self.make()
+        base = {"platform": "twitch", "account_id": "twitch:me", "claimed_at": "2026-12-18T11:46:00+00:00"}
+        log = [dict(base, key="twitch|me|l1", reward="Hat, Hoodie"), dict(base, key="twitch|me|l2", reward="Spray v2", campaign="Cool Spray"),
+               dict(base, key="twitch|me|l3", reward="Hat, Gone")]
+        own = [dict(base, key=f"twitch|me|{n}", reward=n, image="x.png") for n in ("Hat", "Hoodie", "Cool Spray")]
+        backend._add_drop_entries(log + own)
+        self.assertEqual({"Hat", "Hoodie", "Cool Spray", "Hat, Gone"}, {e["reward"] for e in backend._drop_history})
+
     def test_link_and_count_reach_a_saved_row(self):
         backend = self.make()
         row = {"key": "twitch|me|b1", "platform": "twitch", "reward": "Unit", "claimed_at": "2026-12-01T10:00:00+00:00", "count": 1}

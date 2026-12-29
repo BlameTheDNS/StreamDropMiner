@@ -132,6 +132,21 @@ class ClaimedTests(unittest.TestCase):
         self.assertEqual(["c1", "c9"], [c["id"] for c in shown["campaigns"]])
         self.assertTrue(shown["campaigns"][1]["drops"][0]["claimed"])
 
+    def test_only_the_first_import_is_shown(self):
+        app = TwitchMixin()
+        app._lock = threading.RLock()
+        app._drop_history = [{"account_id": "twitch:dutch", "reward": "From the old log", "image": "", "by_miner": True}]
+        told = []
+        app.emit = lambda e: told.append((e["import"]["state"], e["import"].get("found")))
+        app._twitch_drops_import("dutch", "reading")
+        app._drop_history.append({"account_id": "twitch:dutch", "reward": "Hat", "image": "x.png", "by_miner": False})
+        app._twitch_drops_import("dutch", "done", 401, 401)
+        for _ in range(2):
+            app._twitch_drops_import("dutch", "reading")
+            app._twitch_drops_import("dutch", "done", 401, 0)
+        self.assertEqual([("reading", 0), ("done", 401), ("hidden", None)], told)
+        self.assertEqual({}, app._twitch_imports)
+
     def test_campaigns_without_rewards_are_claimed_when_you_got_something(self):
         app = TwitchMixin()
         app._lock = threading.RLock()

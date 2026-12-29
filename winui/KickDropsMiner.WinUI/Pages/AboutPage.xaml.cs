@@ -645,11 +645,11 @@ public sealed partial class AboutPage : Page
     /// <summary>Rewards watched to the end, but not claimed yet.</summary>
     private static int Ready(Campaign x) => x.Drops.Count(d => IsOpenDrop(d) && Num(d, "current") >= Num(d, "required"));
 
-    /// <summary>What comes in from your Twitch inventory, as it happens.</summary>
+    /// <summary>The first import of your claimed drops, as it happens. Gone at the next check.</summary>
     private void RenderImport()
     {
         var pick = FillTwitchAccounts();
-        var shown = AppServices.State.DropImports.Where(i => pick.Length == 0 || i.Key == pick).ToList();
+        var shown = AppServices.State.DropImports.Where(i => Str(i.Value, "state") != "hidden" && (pick.Length == 0 || i.Key == pick)).ToList();
         ImportBox.Visibility = shown.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ImportRing.IsActive = shown.Any(i => Str(i.Value, "state") == "reading");
         ImportRing.Visibility = ImportRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
@@ -657,8 +657,7 @@ public sealed partial class AboutPage : Page
         {
             "reading" => "Reading your claimed drops from Twitch…",
             "failed" => "Couldn't read your claimed drops from Twitch. Trying again at the next check.",
-            _ => $"Twitch lists {Num(i.Value, "found")} claimed drops \u00B7 {(Num(i.Value, "added") is > 0 and var added ? $"{added} new" : "nothing new")} \u00B7 {Num(i.Value, "kept")} saved here"
-                + (Date(Str(i.Value, "at")) is { } at ? $" \u00B7 checked {at.ToLocalTime():HH:mm}" : ""),
+            _ => $"Imported {Num(i.Value, "added")} claimed drops from Twitch.",
         }));
     }
 

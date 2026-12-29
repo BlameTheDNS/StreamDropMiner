@@ -56,19 +56,27 @@ def _pair_claims(rows, entries):
 
 def _without_log_doubles(rows):
     """The old Twitch miner's log and Twitch itself both tell about one claim. The log's row has no picture and
-    game, so it goes when Twitch's row for the same reward and time is there (Twitch lists every claim itself)."""
-    def name(row):
-        return row.get("account_id"), " ".join(str(row.get("reward") or "").casefold().split())
+    game, so it goes when Twitch's row for the same reward and time is there (Twitch lists every claim itself).
+    The log has the drop's name too, and puts the rewards of one drop together: "Hat, Hoodie"."""
+    def fold(text):
+        return " ".join(str(text or "").casefold().split())
 
     full = {}
     for row in rows:
         if row.get("platform") == "twitch" and row.get("image"):
-            full.setdefault(name(row), []).append(_seconds(row.get("claimed_at")))
+            for name in {fold(row.get("reward")), fold(row.get("campaign"))} - {""}:
+                full.setdefault((row.get("account_id"), name), []).append(_seconds(row.get("claimed_at")))
+
+    def told(row, name):
+        at = _seconds(row.get("claimed_at"))
+        return at is not None and any(t is not None and abs(t - at) <= SAME_CLAIM_SECONDS
+                                      for t in full.get((row.get("account_id"), fold(name))) or [])
+
     kept = []
     for row in rows:
         if row.get("platform") == "twitch" and not row.get("image") and not row.get("game"):
-            at = _seconds(row.get("claimed_at"))
-            if any(t is not None and at is not None and abs(t - at) <= SAME_CLAIM_SECONDS for t in full.get(name(row)) or []):
+            parts = [x for x in str(row.get("reward") or "").split(", ") if x.strip()]
+            if told(row, row.get("reward")) or told(row, row.get("campaign")) or parts and all(told(row, x) for x in parts):
                 continue
         kept.append(row)
     return kept
