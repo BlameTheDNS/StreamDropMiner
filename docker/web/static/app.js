@@ -2028,6 +2028,21 @@ function importDone(event) {
 
 let subs = [];
 let subsTab = "active";
+let subHistory = [];
+const openSubs = new Set();  // rows showing their channel's history
+
+// Every gift, Prime and paid sub this account had for the channel, newest first.
+function subHistoryRow(s) {
+  const same = (a, b) => (a || "").toLowerCase() === (b || "").toLowerCase();
+  const day = (at) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const rows = subHistory.filter((e) => e.platform === (s.platform || "twitch") && same(e.account, s.account) && same(e.channel, s.channel));
+  return h("tr", { class: "sub-history" }, h("td", { colspan: "8" }, ...rows.map((e) => {
+    const what = e.kind === "gift" ? `Gift from ${e.gifter || "Anonymous"}`
+      : e.kind === "prime" ? (e.renewal ? "Prime sub renewed" : "Prime sub") : e.renewal ? "Your sub renewed" : "Bought by you";
+    return h("div", {}, h("span", {}, e.at ? day(e.at) : "Unknown date"), h("span", {}, e.tier ? `${what}, ${e.tier}` : what),
+      h("span", { class: "muted" }, e.ends_at ? `until ${day(e.ends_at)}` : ""));
+  })));
+}
 function showSubsTab(tab) {
   if (!document.querySelector(`#subs-tabs [data-stab="${tab}"]`)) tab = "active";
   subsTab = tab;
@@ -2044,6 +2059,7 @@ async function loadSubs() {
   const result = await command("subscriptions");
   if (!result.subscriptions) return;
   subs = result.subscriptions;
+  subHistory = result.history || [];
   const now = Date.now(), gifts = subs.filter((s) => (s.kind || "gift") === "gift");
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
   const daysLeft = (s) => (new Date(s.ends_at).getTime() - now) / 864e5;
@@ -2065,14 +2081,20 @@ function renderSubRows() {
     ? "No subs yet. Your Twitch and Kick subs show up here, gifted, Prime and your own; new gift subs get a notification. Import your old Twitch miner under Settings to bring in older gift subs from its logs."
     : active ? "No active subs. Ended ones are on the History tab." : "Nothing here. Try another platform or account, or clear the search.";
   $("subs-empty").classList.toggle("hidden", shown.length > 0);
-  $("subs-rows").replaceChildren(...shown.map((s) => {
+  $("subs-rows").replaceChildren(...shown.flatMap((s) => {
     const left = (new Date(s.ends_at).getTime() - now) / 864e5, days = Math.floor(left);
     const ends = new Date(s.ends_at);
     const leftText = !s.active ? `Ended ${ends.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
       : days <= 0 ? (s.renews ? "Renews today" : "Ends today")
       : `${s.renews ? "renews " : ""}in ${days} day${days === 1 ? "" : "s"}`;
     const kick = s.platform === "kick";
-    return h("tr", {},
+    const open = openSubs.has(s.key);
+    const toggle = () => {
+      if (open) openSubs.delete(s.key); else openSubs.add(s.key);
+      renderSubRows();
+      document.querySelector(`#subs-rows button[data-key="${CSS.escape(s.key)}"]`)?.focus({ preventScroll: true });
+    };
+    const row = h("tr", { class: "sub-row", onclick: toggle },
       h("td", {}, h("span", { class: "avatar", style: `background:${avatarColor(s.channel.toLowerCase())}` }, s.channel.slice(0, 1).toUpperCase()), h("b", {}, s.channel)),
       h("td", { class: "wide-only", style: "white-space:nowrap" }, s.tier || "Sub"),
       h("td", {}, (s.kind || "gift") === "gift" ? (s.gifter || "Anonymous") : s.kind === "prime" ? "Prime" : "You"),
@@ -2082,7 +2104,9 @@ function renderSubRows() {
         s.active ? h("span", { class: "left-bar" }, h("i", { style: `width:${Math.max(3, Math.min(100, left / 30 * 100))}%;background:var(--${kick ? "kick" : "twitch"})` })) : null,
         h("span", { class: s.active && left < 7 ? "soon" : "muted" }, leftText)),
       h("td", { class: "wide-only" }, h("span", { class: `rarity platform-${kick ? "kick" : "twitch"}` }, kick ? "Kick" : "Twitch")),
-      h("td", { class: "wide-only muted" }, s.account));
+      h("td", { class: "wide-only muted" }, s.account),
+      h("td", { class: "sub-open" }, h("button", { class: "sub-toggle", "data-key": s.key, "aria-expanded": open ? "true" : "false", "aria-label": `History of ${s.channel}` })));
+    return open ? [row, subHistoryRow(s)] : [row];
   }));
 }
 ["sf-platform", "sf-account"].forEach((id) => $(id).addEventListener("change", renderSubRows));

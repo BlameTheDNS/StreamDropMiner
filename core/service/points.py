@@ -21,6 +21,43 @@ def _safe(name):
     return SAFE_NAME.sub("_", str(name or "").lower())[:64] or "_"
 
 
+def _when(text):
+    try:
+        when = datetime.fromisoformat(str(text or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def _keep_renewal(old, new):
+    """Your own sub was renewed (its end date moved on): keep the time before it for the channel's history."""
+    before, after = _when(old.get("ends_at")), _when(new.get("ends_at"))
+    if not before or not after or after - before < timedelta(days=1):
+        return
+    old.setdefault("earlier", []).append({
+        "at": old.get("renewed_at") or old.get("received_at") or "", "ends_at": old["ends_at"],
+        "tier": old.get("tier") or "", "renewal": bool(old.get("renewed_at")),
+    })
+    # one that renews by itself did so when the old time ran out, also when the app was off then
+    now = datetime.now(timezone.utc)
+    old["renewed_at"] = (min(before, now) if old.get("renews") else now).isoformat()
+
+
+def _sub_history(subs):
+    """Every gift, Prime and paid sub and every renewal, newest first."""
+    rows = []
+    for sub in subs:
+        base = {"platform": sub.get("platform") or "twitch", "account": sub.get("account") or "",
+                "channel": sub.get("channel") or "", "kind": sub.get("kind") or "gift", "gifter": sub.get("gifter") or ""}
+        for old in sub.get("earlier") or []:
+            rows.append(dict(base, **old))
+        rows.append(dict(base, at=sub.get("renewed_at") or sub.get("received_at") or "", ends_at=sub.get("ends_at") or "",
+                         tier=sub.get("tier") or "", renewal=bool(sub.get("renewed_at"))))
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    rows.sort(key=lambda r: _when(r["ends_at"]) or oldest, reverse=True)
+    return rows
+
+
 def _merge(old, new):
     """Join two time-sorted lists, one entry per time stamp (the newer list wins)."""
     joined = {e[0]: e for e in old}
@@ -139,6 +176,7 @@ class PointsMixin:
                     if sub.get("received_at") and (not old.get("received_at") or sub["received_at"] < old["received_at"]):
                         old["received_at"] = sub["received_at"]
                     if sub.get("update"):  # your own subs: renewals move the end date
+                        _keep_renewal(old, sub)
                         old.update(ends_at=sub.get("ends_at") or old.get("ends_at"), renews=sub.get("renews", False),
                                    tier=sub.get("tier") or old.get("tier"))
                     continue
@@ -223,7 +261,7 @@ class PointsMixin:
         subs = self._load_subscriptions()
         for sub in subs:
             sub["active"] = bool(sub.get("ends_at")) and sub["ends_at"] > now
-        return {"ok": True, "subscriptions": subs}
+        return {"ok": True, "subscriptions": subs, "history": _sub_history(subs)}
 
     # ---- imported account name -> signed-in account ----------------------------------------
     # The old miner's run.py username is only a label: it farms with whatever account its cookies belong to.

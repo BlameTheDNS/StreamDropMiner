@@ -511,6 +511,16 @@ tr.clickable:hover { background: var(--surface-2); }
 .claimed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 18px; margin-bottom: 14px; }
 .claimed-grid a, #drop-history a { color: inherit; text-decoration-color: var(--muted); text-underline-offset: 3px; }
 .drop-more-info p a, #overview p a { color: var(--accent); }
+.sub-row { cursor: pointer; }
+.sub-row td:first-child, .sub-row td:nth-child(4) { white-space: nowrap; }
+.sub-open { width: 40px; text-align: right; }
+.sub-toggle { border: 0; background: none; padding: 6px 8px; }
+.sub-toggle::before { content: ""; display: block; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.sub-toggle[aria-expanded="true"]::before { transform: translateY(2px) rotate(225deg); }
+.sub-history > td { padding: 4px 16px 12px 54px; }
+.sub-history div { display: grid; grid-template-columns: 110px minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; padding: 6px 0; }
+.sub-history div + div { border-top: 1px solid var(--border); }
+@media (max-width: 760px) { .sub-history > td { padding-left: 16px; } .sub-history div { grid-template-columns: 90px minmax(0, 1fr); } .sub-history div span:last-child { grid-column: 2; } }
 .drop-count { margin-left: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; }
 .claimed-grid .tw-drop > div > div > .small { display: block; }
 

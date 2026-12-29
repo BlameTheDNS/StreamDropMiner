@@ -17,6 +17,7 @@ public sealed partial class SubscriptionsPage : Page
 
     private readonly List<SubscriptionEntry> _subs = [];
     private readonly ObservableCollection<SubscriptionEntry> _shown = [];
+    private readonly HashSet<string> _open = [];  // rows showing their channel's history
     private bool _filling;
 
     public SubscriptionsPage()
@@ -49,6 +50,18 @@ public sealed partial class SubscriptionsPage : Page
         if (type is "subscriptions" or "twitch_import")
         {
             _ = LoadAsync();
+        }
+    }
+
+    private static string HistoryKey(JsonElement e) =>
+        $"{(Str(e, "platform") is { Length: > 0 } p ? p : "twitch")}|{Str(e, "account")}|{Str(e, "channel")}".ToLowerInvariant();
+
+    private void SubList_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is SubscriptionEntry sub)
+        {
+            sub.Open = !sub.Open;
+            _ = sub.Open ? _open.Add(sub.Key) : _open.Remove(sub.Key);
         }
     }
 
@@ -88,11 +101,25 @@ public sealed partial class SubscriptionsPage : Page
         {
             return;
         }
+        var history = data.TryGetProperty("history", out var all) && all.ValueKind == JsonValueKind.Array
+            ? all.EnumerateArray().ToLookup(HistoryKey, e => new SubscriptionPeriod
+            {
+                Kind = Str(e, "kind"),
+                Tier = Str(e, "tier"),
+                Gifter = Str(e, "gifter"),
+                Renewal = e.TryGetProperty("renewal", out var renewal) && renewal.ValueKind == JsonValueKind.True,
+                At = Time(e, "at"),
+                EndsAt = Time(e, "ends_at"),
+            })
+            : null;
         _subs.Clear();
         foreach (var row in list.EnumerateArray())
         {
             _subs.Add(new SubscriptionEntry
             {
+                Key = Str(row, "key"),
+                History = history?[HistoryKey(row)].ToList() ?? [],
+                Open = _open.Contains(Str(row, "key")),
                 Channel = Str(row, "channel"),
                 Account = Str(row, "account"),
                 Platform = Str(row, "platform") is { Length: > 0 } p ? p : "twitch",
