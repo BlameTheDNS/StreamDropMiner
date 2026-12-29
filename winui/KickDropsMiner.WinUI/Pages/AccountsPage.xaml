@@ -15,7 +15,7 @@
                     <ColumnDefinition Width="70" />
                     <ColumnDefinition Width="1.1*" />
                     <ColumnDefinition Width="1.6*" />
-                    <ColumnDefinition Width="360" />
+                    <ColumnDefinition Width="440" />
                 </Grid.ColumnDefinitions>
                 <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                 <Border Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="7,1" CornerRadius="4"
@@ -27,8 +27,12 @@
                     <TextBlock Text="{Binding CookieStatus}" TextWrapping="WrapWholeWords" />
                     <TextBlock Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                Text="{Binding TwitchDetail}" TextTrimming="CharacterEllipsis" Visibility="{Binding DetailVisibility}" />
+                    <TextBlock Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="{Binding OwnText}" Visibility="{Binding OwnVisibility}" />
                 </StackPanel>
                 <StackPanel Grid.Column="4" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                    <Button Click="SetUp_Click" Content="Set up" Style="{ThemeResource AccentButtonStyle}" Tag="{Binding Id}" Visibility="{Binding SetUpVisibility}" />
+                    <Button Click="AccountSettings_Click" Content="Settings" Tag="{Binding Id}" Visibility="{Binding SettingsVisibility}" />
                     <Button Click="RenameAccount_Click" Content="Rename" Tag="{Binding Id}" />
                     <Button Click="LoginAccount_Click" Content="Login" Tag="{Binding Id}" Visibility="{Binding KickOnlyVisibility}" />
                     <Button Click="CopyLoginCode_Click" Content="Copy login code" Tag="{Binding Id}" Visibility="{Binding KickOnlyVisibility}"
@@ -75,7 +79,7 @@
                 <ColumnDefinition Width="70" />
                 <ColumnDefinition Width="1.1*" />
                 <ColumnDefinition Width="1.6*" />
-                <ColumnDefinition Width="360" />
+                <ColumnDefinition Width="440" />
             </Grid.ColumnDefinitions>
             <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Account" />
             <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" Text="Platform" />

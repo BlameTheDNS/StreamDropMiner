@@ -18,6 +18,7 @@
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock x:Name="TitleText" TextWrapping="WrapWholeWords" />
                         <TextBlock x:Name="HintText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+                        <ContentPresenter x:Name="NoteSlot" />
                     </StackPanel>
                     <ToggleButton x:Name="MoreButton" Grid.Column="1" Width="28" Height="28" Padding="0" VerticalAlignment="Center"
                                   Background="Transparent" BorderThickness="0" Click="More_Click" Visibility="Collapsed"

@@ -1,14 +1,17 @@
 """Watching a stream for reward cases while no drop needs the account."""
 from __future__ import annotations
 
+from core import account_settings
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
 
 
 class FarmMixin:
     """Part of WinUIBackend: watching a stream for reward cases while no drop needs the account."""
 
-    def _farm_enabled(self):
-        return bool(getattr(self.config, "auto_claim_rewards", True) and getattr(self.config, "farm_reward_cases", True))
+    def _farm_enabled(self, account_id):
+        """Whether this account watches for reward cases when no drop needs it."""
+        mine = account_settings.values(self.config, account_id)
+        return not account_settings.waiting(self.config, account_id) and mine["auto_claim_rewards"] and mine["kick_goal"] != "drops"
 
     def _account_lane(self, account_id):
         return account_id if getattr(self.config, "parallel_accounts", False) else "_all"
@@ -17,13 +20,13 @@ class FarmMixin:
         """True when this account still has reward cases to fill and farming may run."""
         return (
             self.queue_running
-            and self._farm_enabled()
+            and self._farm_enabled(account_id)
             and account_id not in self._farm_paused
             and self._reward_pending.get(account_id) is True
         )
 
     def _farm_waiting_status(self):
-        if any(self._reward_pending.get(a.get("id")) is None for a in self.config.accounts):
+        if any(self._reward_pending.get(a.get("id")) is None and self._farm_enabled(a.get("id")) for a in self.config.accounts):
             return "Checking reward cases"
         return "All reward cases claimed; checking again later"
 
@@ -82,7 +85,7 @@ class FarmMixin:
     def _pick_farm_url(self, account_id):
         """The favourite channel while it is live, otherwise the most-watched live stream."""
         avoid = {url for url, until in self._farm_avoid.get(account_id, {}).items() if until > time.monotonic()}
-        favourite = normalize_channel_url(getattr(self.config, "farm_channel", ""))
+        favourite = normalize_channel_url(account_settings.values(self.config, account_id)["farm_channel"])
         if favourite and favourite not in avoid and kick_live_status_by_api(favourite) is True:
             return favourite
         with self._lock:
@@ -186,7 +189,7 @@ class FarmMixin:
                         self._farm_starting.add(account_id)
                     idle = (self.queue_running and not candidates and not self.workers and not self.farm_workers
                             and not self._starting_lanes and not self._farm_starting)
-                    if idle and self._farm_enabled() and (
+                    if idle and any(self._farm_enabled(a.get("id")) for a in self.config.accounts) and (
                             self._status.startswith("Filling reward cases")
                             or self._status in ("Running", "Checking reward cases", "All reward cases claimed; checking again later")):
                         status = self._farm_waiting_status()

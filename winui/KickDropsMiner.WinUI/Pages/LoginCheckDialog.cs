@@ -28,6 +28,7 @@ public sealed class LoginCheckDialog
         {
             Content = new ScrollViewer { Content = _list },
             PrimaryButtonText = "Check again",
+            SecondaryButtonText = only.Length > 0 ? "Change settings" : "",
             CloseButtonText = "Close",
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = root,
@@ -47,7 +48,10 @@ public sealed class LoginCheckDialog
         try
         {
             _ = check.RunAsync();
-            await check._dialog.ShowThemedAsync();
+            if (await check._dialog.ShowThemedAsync() == ContentDialogResult.Secondary)
+            {
+                SettingsPage.OpenFor(only);
+            }
         }
         finally
         {

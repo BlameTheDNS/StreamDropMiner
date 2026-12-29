@@ -37,6 +37,35 @@ public sealed class AccountItem : INotifyPropertyChanged
         set { if (SetField(ref _twitchDetail, value)) { Notify(nameof(DetailVisibility)); } }
     }
 
+    private bool _toSetUp;
+    private bool _pointsOn = true;
+    private int _ownCount;
+
+    /// <summary>Just added: it waits until you chose how it should work.</summary>
+    public bool ToSetUp
+    {
+        get => _toSetUp;
+        set { if (SetField(ref _toSetUp, value)) { Notify(nameof(CookieStatus)); Notify(nameof(SetUpVisibility)); Notify(nameof(SettingsVisibility)); } }
+    }
+
+    public bool PointsOn
+    {
+        get => _pointsOn;
+        set { if (SetField(ref _pointsOn, value)) { Notify(nameof(CookieStatus)); } }
+    }
+
+    /// <summary>How many settings this account has for itself.</summary>
+    public int OwnCount
+    {
+        get => _ownCount;
+        set { if (SetField(ref _ownCount, value)) { Notify(nameof(OwnText)); Notify(nameof(OwnVisibility)); } }
+    }
+
+    public string OwnText => $"{OwnCount} own setting{(OwnCount == 1 ? "" : "s")}";
+    public Microsoft.UI.Xaml.Visibility OwnVisibility => OwnCount > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+    public Microsoft.UI.Xaml.Visibility SetUpVisibility => ToSetUp ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+    public Microsoft.UI.Xaml.Visibility SettingsVisibility => ToSetUp ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+
     public string PlatformText => IsTwitch ? "Twitch" : "Kick";
     public Microsoft.UI.Xaml.Media.Brush PlatformBrush => DropEntry.BrushFor(Platform);
     public Microsoft.UI.Xaml.Visibility KickOnlyVisibility =>
@@ -92,9 +121,9 @@ public sealed class AccountItem : INotifyPropertyChanged
         }
     }
 
-    public string CookieStatus => IsTwitch ? TwitchState switch
+    public string CookieStatus => ToSetUp ? "Choose how it should work" : IsTwitch ? TwitchState switch
     {
-        "running" => "Earning points",
+        "running" => PointsOn ? "Earning points" : "Drops only",
         "sign_in" => "Sign in again",
         "error" => "Paused, retrying",
         "off" => "Twitch points off",

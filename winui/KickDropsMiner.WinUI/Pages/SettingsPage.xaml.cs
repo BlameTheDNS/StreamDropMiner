@@ -97,6 +97,7 @@ public sealed partial class SettingsPage : Page
         {
             panel.Visibility = key == tab ? Visibility.Visible : Visibility.Collapsed;
         }
+        DrawOwn();
         if (tab is "kick" or "twitch" && _knownGames.Count == 0)
         {
             _ = LoadGameNamesAsync();
@@ -105,6 +106,95 @@ public sealed partial class SettingsPage : Page
         if (tab == "app")
         {
             _ = LoadBackupsAsync();
+        }
+    }
+
+    // ---- whose settings: all accounts, or one with its own ------------------------------------
+
+    private static readonly Dictionary<string, string> _picked = [];  // per tab: an account's id, or none for all accounts
+
+    /// <summary>Opens Settings with this account picked.</summary>
+    public static void OpenFor(string account)
+    {
+        _lastTab = OwnSettings.SiteOf(account);
+        _picked[_lastTab] = account;
+        App.MainWindow?.OpenPage("settings");
+    }
+
+    private void DrawOwn()
+    {
+        var tab = _lastTab;
+        var onSite = tab is "kick" or "twitch";
+        var accounts = onSite ? State.AllAccounts.Where(a => OwnSettings.SiteOf(a.Id) == tab).ToList() : [];
+        var picked = accounts.FirstOrDefault(a => a.Id == _picked.GetValueOrDefault(tab, ""));
+        // with one account that follows everything, global is all there is to choose
+        OwnPick.Visibility = accounts.Count > 1 || picked is not null || accounts.Any(a => a.OwnCount > 0) ? Visibility.Visible : Visibility.Collapsed;
+        OwnPanel.Visibility = picked is null ? Visibility.Collapsed : Visibility.Visible;
+        if (picked is not null)
+        {
+            KickPanel.Visibility = TwitchPanel.Visibility = Visibility.Collapsed;
+        }
+        else if (onSite)
+        {
+            (tab == "kick" ? KickPanel : TwitchPanel).Visibility = Visibility.Visible;
+        }
+
+        OwnAccounts.Children.Clear();
+        foreach (var account in accounts.Cast<Models.AccountItem?>().Prepend(null))
+        {
+            var button = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton
+            {
+                Content = account is null ? "All accounts" : account.OwnCount > 0 ? $"{account.Name} \u00B7 {account.OwnCount} own" : account.Name,
+                IsChecked = ReferenceEquals(account, picked), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 4, 14, 5),
+            };
+            button.Click += (_, _) =>
+            {
+                _picked[tab] = account?.Id ?? "";
+                DrawOwn();
+            };
+            OwnAccounts.Children.Add(button);
+        }
+
+        OwnPanel.Children.Clear();
+        if (picked is null)
+        {
+            OwnHint.Text = $"For every {(tab == "twitch" ? "Twitch" : "Kick")} account, unless it has its own setting.";
+            return;
+        }
+        var own = State.OwnKeys(picked.Id);
+        OwnHint.Text = picked.ToSetUp ? $"{picked.Name} waits until you choose how it should work. Set it up under Accounts."
+            : own.Count > 0 ? $"{picked.Name} has {picked.OwnText}. The rest follows All accounts."
+            : $"{picked.Name} follows All accounts. What you change here only counts for {picked.Name}.";
+        var values = State.AccountValues(picked.Id);
+        foreach (var option in State.OptionsFor(tab))
+        {
+            var key = OwnSettings.Text(option, "key");
+            OwnPanel.Children.Add(OwnSettings.Row(option, values[key],
+                value => SaveOwnAsync(new { id = picked.Id, values = new Dictionary<string, object> { [key] = value } }),
+                own.Contains(key), () => SaveOwnAsync(new { id = picked.Id, reset = new[] { key } }),
+                kind => kind switch { "games" => _knownGames, "channels" => _knownChannels, _ => [] }, tab == "twitch" ? 5 : 3));
+        }
+        if (own.Count > 0)
+        {
+            var all = new Button { Content = "Use global for everything", Margin = new Thickness(0, 16, 0, 0) };
+            all.Click += async (_, _) =>
+            {
+                if (await ConfirmAsync("Follow All accounts again?", $"The own settings of {picked.Name} are removed.", "Use global"))
+                {
+                    await SaveOwnAsync(new { id = picked.Id, reset = "all" });
+                }
+            };
+            OwnPanel.Children.Add(all);
+        }
+    }
+
+    private async Task SaveOwnAsync(object change)
+    {
+        var error = await State.SaveAccountSettingsAsync(change);
+        DrawOwn();
+        if (error is not null)
+        {
+            OwnHint.Text = error;
         }
     }
 
@@ -149,7 +239,8 @@ public sealed partial class SettingsPage : Page
     /// <summary>Twitch: what matters most, and what the two watch slots then do (same as the Docker page).</summary>
     private void DrawGoal()
     {
-        var goals = new[] { ("followed", "Points", "Your channels first"), ("auto", "Both", "A bit of each"), ("all", "Drops", "As many as possible"), ("off", "No drops", "Points only") };
+        var goals = new[] { ("followed", "Points", "Your channels first"), ("auto", "Both", "A bit of each"), ("all", "Drops", "As many as possible"),
+            ("games", "Only my games", "Rests when there are no drops"), ("off", "No drops", "Points only") };
         GoalFlow.Children.Clear();
         GoalFlow.ColumnDefinitions.Clear();
         foreach (var (key, title, text) in goals)
@@ -171,6 +262,7 @@ public sealed partial class SettingsPage : Page
             "off" => channels,
             "followed" => points ? ("Your channels", "Or a drop you added") : ("A drop you added", "Others only on channels you follow"),
             "all" => ("Drops", "Every campaign, also on the top stream"),
+            "games" => ("Drops of your games", "On any channel, and nothing else"),
             _ => ("Drops", "Ones you added, your games, or on a channel you follow"),
         };
         (Slot1Text.Text, Slot1Note.Text) = first;
@@ -233,6 +325,10 @@ public sealed partial class SettingsPage : Page
     {
         var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { [key] = value });
         if (result.HasValue) State.ApplyBackendState(result.Value);
+        if (key == "twitch_drops_mode")
+        {
+            await LoadTwitchSwitchesAsync();  // Only my games switches collecting points off
+        }
         DrawGoal();
         if (key == "twitch_drops_mode")
         {
@@ -276,7 +372,7 @@ public sealed partial class SettingsPage : Page
         FavouriteBox.Text = "";
     }
 
-    private static Button Chip(string text, string tip, Func<Task> remove)
+    internal static Button Chip(string text, string tip, Func<Task> remove)
     {
         var chip = new Button
         {
@@ -621,12 +717,14 @@ public sealed partial class SettingsPage : Page
         _loading = wasLoading;
     }
 
-    private async Task LoadGameNamesAsync()
+    private async Task LoadGameNamesAsync() => _knownGames = await GameNamesAsync();
+
+    internal static async Task<List<string>> GameNamesAsync()
     {
         var result = await AppServices.Bridge.SendCommandAsync("cached_drops");
         if (result is { } value && value.TryGetProperty("campaigns", out var campaigns) && campaigns.ValueKind == System.Text.Json.JsonValueKind.Array)
         {
-            _knownGames = campaigns.EnumerateArray()
+            return campaigns.EnumerateArray()
                 .Select(c => c.ValueKind == System.Text.Json.JsonValueKind.Object && c.TryGetProperty("game", out var g)
                     && g.ValueKind == System.Text.Json.JsonValueKind.String ? g.GetString() ?? "" : "")
                 .Where(g => g.Length > 0)
@@ -634,6 +732,7 @@ public sealed partial class SettingsPage : Page
                 .OrderBy(g => g, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
+        return [];
     }
 
     private void AutoGame_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -783,6 +882,7 @@ public sealed partial class SettingsPage : Page
         _loading = false;
         await LoadTwitchSwitchesAsync();
         DrawFlow();
+        DrawOwn();
     }
 
     private void ShowBrowserPaths()

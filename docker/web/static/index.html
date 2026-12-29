@@ -421,6 +421,12 @@
         <button role="tab" data-tab="app">App</button>
       </div>
 
+      <div class="own-pick hidden" id="own-pick">
+        <div class="own-accounts" id="own-accounts" role="group" aria-label="Whose settings"></div>
+        <p class="muted small" id="own-hint" aria-live="polite"></p>
+      </div>
+      <div class="set hidden" id="own-panel"></div>
+
       <div class="set" data-panel="kick">
         <h3>What matters most?</h3>
         <div class="goals three">
@@ -479,6 +485,7 @@
             <button class="step" data-goal="followed"><b>Points</b><span>Your channels first</span></button>
             <button class="step" data-goal="auto"><b>Both</b><span>A bit of each</span></button>
             <button class="step" data-goal="all"><b>Drops</b><span>As many as possible</span></button>
+            <button class="step" data-goal="games"><b>Only my games</b><span>Rests when there are no drops</span></button>
             <button class="step" data-goal="off"><b>No drops</b><span>Points only</span></button>
           </div>
           <p class="muted small slots-head">Twitch counts two channels at a time. This is what your two do:</p>
@@ -634,11 +641,20 @@
       <div class="row-buttons"><button class="primary" id="whats-new-close">Got it</button><a class="button" href="https://github.com/BlameTheDNS/StreamDropMiner/releases" target="_blank" rel="noopener">Older releases</a></div>
     </div>
   </div>
+  <div class="modal-back hidden" id="set-up">
+    <div class="modal set-up" role="dialog" aria-modal="true" aria-labelledby="set-up-title">
+      <h2 id="set-up-title" tabindex="-1"></h2>
+      <p class="muted small" id="set-up-sub"></p>
+      <div class="set-up-body" id="set-up-body"></div>
+      <div class="check-problem hidden" id="set-up-error" role="alert"></div>
+      <div class="row-buttons"><button id="set-up-back"></button><button class="primary" id="set-up-next"></button></div>
+    </div>
+  </div>
   <div class="modal-back hidden" id="login-check">
     <div class="modal login-check" role="dialog" aria-modal="true" aria-labelledby="login-check-title">
       <h2 id="login-check-title" aria-live="polite">Checking your accounts…</h2>
       <div class="check-list" id="login-check-list"></div>
-      <div class="row-buttons"><button id="login-check-again">Check again</button><button class="primary" id="login-check-close">Close</button></div>
+      <div class="row-buttons"><button id="login-check-settings" class="hidden">Change settings</button><button id="login-check-again">Check again</button><button class="primary" id="login-check-close">Close</button></div>
     </div>
   </div>
   <div class="modal-back hidden" id="reply">

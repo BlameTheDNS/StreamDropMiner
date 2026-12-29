@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
+from core import account_settings
 from core.twitch import client as tw
 from core.twitch.miner import TwitchMiner
 
@@ -185,8 +186,11 @@ class TwitchMixin:
             login = account.get("login", "")
             miner = getattr(self, "_twitch_miners", {}).get(login)
             status = miner.status() if miner else {}
-            if not miner:
-                state = "off" if not getattr(self.config, "twitch_points", True) else "starting"
+            mine = account_settings.values(self.config, f"twitch:{login}")
+            if account_settings.waiting(self.config, f"twitch:{login}"):
+                state = "set_up"
+            elif not miner:
+                state = "off" if not mine["twitch_points"] else "starting"
             else:
                 state = status.get("state", "starting")
             rows.append({
@@ -194,6 +198,7 @@ class TwitchMixin:
                 "platform": "twitch",
                 "state": state, "error": status.get("error", ""), "channels": status.get("channels", 0),
                 "online": status.get("online", 0), "watching": status.get("watching", []),
+                "points": bool(mine["twitch_points"]), "drops": mine["twitch_drops_mode"] != "off",
                 "blocked": getattr(miner, "blocked", "") if miner else "",
             })
         return rows
@@ -247,6 +252,8 @@ class TwitchMixin:
                                 "subs_synced": bool((TokenStore(login).load() or {}).get("subs_synced"))})
         with self._lock:
             accounts = [a for a in self._twitch_accounts() if a.get("login") != login]
+            if len(accounts) == len(self._twitch_accounts()):  # new here: it waits for how it should work
+                self.config.accounts_to_set_up = [*getattr(self.config, "accounts_to_set_up", []), f"twitch:{login}"]
             accounts.append({"login": login, "user_id": who["user_id"], "name": who["login"]})
             self.config.twitch_accounts = accounts
             self.config.save()
@@ -351,6 +358,7 @@ class TwitchMixin:
             miner.stop()
         with self._lock:
             self.config.twitch_accounts = [a for a in self._twitch_accounts() if a.get("login") != login]
+            account_settings.forget(self.config, f"twitch:{login}")
             self.config.save()
         TokenStore(login).delete()
         StreakStore(login).delete()
@@ -359,7 +367,8 @@ class TwitchMixin:
 
     # ---- miners --------------------------------------------------------------------------
 
-    def _twitch_settings(self):
+    def _twitch_settings(self, login=""):
+        """The settings an account's miner works with: the global ones, and its own where it has them."""
         settings = {key: bool(getattr(self.config, key, True)) for key in (
             "twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks", "twitch_chat",
             "twitch_predictions", "twitch_drops")}
@@ -367,6 +376,7 @@ class TwitchMixin:
         settings["twitch_added_drops"] = list(getattr(self.config, "twitch_added_drops", []) or [])
         settings["twitch_drop_order"] = list(getattr(self.config, "twitch_drop_order", []) or [])
         settings["twitch_drops_followed_only"] = bool(getattr(self.config, "twitch_drops_followed_only", False))
+        settings["twitch_drops_games_only"] = bool(getattr(self.config, "twitch_drops_games_only", False))
         settings["twitch_drops_paused"] = bool(getattr(self.config, "twitch_drops_paused", False))
         settings["twitch_manual"] = [dict(e) for e in self._twitch_manual()]
         settings["twitch_community_goals"] = bool(getattr(self.config, "twitch_community_goals", False))
@@ -375,15 +385,23 @@ class TwitchMixin:
         settings["twitch_danger_words"] = list(getattr(self.config, "twitch_danger_words", []) or [])
         settings["auto_add_games"] = list(getattr(self.config, "twitch_games", []) or [])
         settings["twitch_bet"] = dict(getattr(self.config, "twitch_bet", {}) or {})
+        mine = dict(account_settings.own(self.config, f"twitch:{login}"))
+        if "twitch_drops_mode" in mine:
+            settings.update(zip(account_settings.MODE_KEYS, account_settings.TWITCH_DROP_MODES[mine.pop("twitch_drops_mode")]))
+        if "twitch_games" in mine:
+            settings["auto_add_games"] = list(mine.pop("twitch_games"))
+        settings.update(mine)
         return settings
 
     def _twitch_sync_miners(self):
         """Start a miner for every signed-in account (when Twitch points are on), stop the rest."""
         if getattr(self, "_shutting_down", False):
             return
-        wanted = {a.get("login") for a in self._twitch_accounts() if a.get("login")}
-        if not getattr(self.config, "twitch_points", True) and not getattr(self.config, "twitch_drops", True):
-            wanted = set()
+        wanted = set()
+        for login in (a.get("login") for a in self._twitch_accounts() if a.get("login")):
+            mine = account_settings.values(self.config, f"twitch:{login}")
+            if (mine["twitch_points"] or mine["twitch_drops_mode"] != "off") and not account_settings.waiting(self.config, f"twitch:{login}"):
+                wanted.add(login)
         for login in list(self._twitch_miners):
             miner = self._twitch_miners[login]
             if login not in wanted or miner.state == "stopped":
@@ -394,7 +412,7 @@ class TwitchMixin:
             if not store.load().get("access_token"):
                 continue
             miner = TwitchMiner(
-                store, self._twitch_settings, memory=StreakStore(login),
+                store, lambda login=login: self._twitch_settings(login), memory=StreakStore(login),
                 on_notify=lambda event, title, message, url="", mention="", critical=False: self._notify(
                     title, message, event=event, platform="twitch", url=url, mention=mention, critical=critical),
                 on_mention=lambda who, channel, text, kind="", login=login: self._twitch_mention(who, channel, text, login, kind),

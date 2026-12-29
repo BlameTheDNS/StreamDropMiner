@@ -1,6 +1,7 @@
 """Planning ahead: adding new drops for chosen games, and warning when a drop cannot finish in time."""
 from __future__ import annotations
 
+from core import account_settings
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
 
 PLANNER_FIRST_RUN_SECONDS = 90
@@ -67,41 +68,59 @@ class PlannerMixin:
 
     # ---- auto-add for chosen games ---------------------------------------------------
 
+    def _account_games(self, account_id):
+        """An account's own list of games, or None when it follows the global one."""
+        return account_settings.own(self.config, account_id).get("auto_add_games")
+
     def _auto_add_account(self):
+        """Who gets the new drops of the global games: the account chosen for it, or the first that has no games of its own."""
         wanted = getattr(self.config, "auto_add_account", "") or ""
-        ids = [a.get("id") for a in self.config.accounts]
+        ids = [a.get("id") for a in self.config.accounts
+               if self._account_games(a.get("id")) is None and not account_settings.waiting(self.config, a.get("id"))]
         return wanted if wanted in ids else (ids[0] if ids else None)
 
     def _auto_add_drops(self, campaigns=None):
         """Queue new drops (active and upcoming) of the games chosen in Settings. Returns how many were added."""
-        games = {str(g).strip().lower() for g in getattr(self.config, "auto_add_games", []) or [] if str(g).strip()}
-        if not games:
-            return 0
+        def names_of(games):
+            return {str(g).strip().lower() for g in games or [] if str(g).strip()}
+
         with self._lock:
-            account_id = self._auto_add_account()
-        if not account_id:
+            # (account, its games, what its campaigns are remembered as): accounts with games of their own first
+            lists = [(a.get("id"), names_of(self._account_games(a.get("id"))), f"{a.get('id')}:") for a in self.config.accounts
+                     if self._account_games(a.get("id")) and not account_settings.waiting(self.config, a.get("id"))]
+            lists.append((self._auto_add_account(), names_of(getattr(self.config, "auto_add_games", [])), ""))
+        lists = [entry for entry in lists if entry[0] and entry[1]]
+        if not lists:
             return 0
         if campaigns is None:
             result = self.fetch_drops({"quiet": True})
             if not result.get("ok"):
                 return 0
             campaigns = [c.get("raw") or c for c in result.get("campaigns", [])]
+        total = 0
+        for account_id, games, prefix in lists:
+            total += self._auto_add_for(account_id, games, prefix, campaigns)
+        if total:
+            self._sync_after_add()
+        return total
+
+    def _auto_add_for(self, account_id, games, prefix, campaigns):
         added = []
         with self._lock:
-            seen = set(getattr(self.config, "auto_added_ids", []) or [])
+            seen = list(getattr(self.config, "auto_added_ids", []) or [])
             queued = {item.get("campaign_id") for item in self.config.items}
             for campaign in campaigns:
                 campaign_id = campaign.get("id")
                 game = str(campaign.get("game") or "").strip().lower()
-                if not campaign_id or game not in games or campaign_id in seen or campaign_id in queued:
+                if not campaign_id or game not in games or f"{prefix}{campaign_id}" in seen or campaign_id in queued:
                     continue
                 if self._campaign_has_ended(campaign):
                     continue
                 if self._add_or_update_campaign(campaign, account_id):
                     added.append(campaign)
-                seen.add(campaign_id)
+                seen.append(f"{prefix}{campaign_id}")
             if added:
-                self.config.auto_added_ids = list(seen)[-500:]
+                self.config.auto_added_ids = seen[-500:]
                 self.config.save()
                 names = ", ".join(c.get("name") or "drop" for c in added[:5])
                 more = f" and {len(added) - 5} more" if len(added) > 5 else ""
@@ -111,7 +130,6 @@ class PlannerMixin:
                     self._actions.put(("run_from", 0))
         if added:
             self._notify("Drops added", f"{names}{more} ({self._account_name(account_id)})", event="auto_added")
-            self._sync_after_add()
         return len(added)
 
     def _planner_loop(self):

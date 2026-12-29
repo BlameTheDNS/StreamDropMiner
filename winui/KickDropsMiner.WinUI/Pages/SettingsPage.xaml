@@ -37,6 +37,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -49,13 +50,19 @@
             <SelectorBarItem Text="App" Tag="app" />
         </SelectorBar>
 
-        <ScrollViewer Grid.Row="2">
+        <StackPanel x:Name="OwnPick" Grid.Row="2" Spacing="6" Visibility="Collapsed">
+            <c:WrapPanel x:Name="OwnAccounts" AutomationProperties.Name="Whose settings" />
+            <TextBlock x:Name="OwnHint" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="3">
             <!-- a column of at most 820 wide, on the left -->
             <Grid Padding="0,0,16,32">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="100*" MaxWidth="820" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
+                    <StackPanel x:Name="OwnPanel" Visibility="Collapsed" />
                     <StackPanel x:Name="KickPanel">
                         <TextBlock Style="{StaticResource GroupTitle}" Text="What matters most?" />
                         <Grid x:Name="KickGoalFlow" Margin="0,4,0,0" ColumnSpacing="10" />

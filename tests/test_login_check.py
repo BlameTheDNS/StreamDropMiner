@@ -109,6 +109,7 @@ class LoginCheckTests(unittest.TestCase):
         app._check_accounts = lambda only=None: app._account_checks.update({only: {"login": "ok", "level": 12, "streak": 9}})
         app._account_name = lambda i: "Snuggie"
         app._record_drops = mock.Mock()
+        app.config.auto_add_games, app.config.farm_channel = [], ""
         app._reward_checked, app._reward_open = {"K1"}, {"K1": [{}, {}]}
         app._sync_kick_subs = lambda i, name: None
         rows = self.imports(app, "k1")
