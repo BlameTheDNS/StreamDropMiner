@@ -54,6 +54,26 @@ def _pair_claims(rows, entries):
     return [(e, found.get(i)) for i, e in enumerate(entries)]
 
 
+def _without_log_doubles(rows):
+    """The old Twitch miner's log and Twitch itself both tell about one claim. The log's row has no picture and
+    game, so it goes when Twitch's row for the same reward and time is there (Twitch lists every claim itself)."""
+    def name(row):
+        return row.get("account_id"), " ".join(str(row.get("reward") or "").casefold().split())
+
+    full = {}
+    for row in rows:
+        if row.get("platform") == "twitch" and row.get("image"):
+            full.setdefault(name(row), []).append(_seconds(row.get("claimed_at")))
+    kept = []
+    for row in rows:
+        if row.get("platform") == "twitch" and not row.get("image") and not row.get("game"):
+            at = _seconds(row.get("claimed_at"))
+            if any(t is not None and at is not None and abs(t - at) <= SAME_CLAIM_SECONDS for t in full.get(name(row)) or []):
+                continue
+        kept.append(row)
+    return kept
+
+
 class DropHistoryMixin:
     # file layout: {"drops": [entry, ...newest first], "filled": [account ids already filled in once]}
 
@@ -65,6 +85,7 @@ class DropHistoryMixin:
                     data = json.load(file)
                 if isinstance(data, dict):
                     self._drop_history = [e for e in data.get("drops") or [] if isinstance(e, dict)][:DROP_HISTORY_LIMIT]
+                    self._drop_history = _without_log_doubles(self._drop_history)
                     self._drop_history_filled = {str(a) for a in data.get("filled") or []}
         except Exception as exc:
             debug_print(f"DEBUG: Could not read drop history: {exc}")
@@ -181,7 +202,7 @@ class DropHistoryMixin:
             if improved and not added:
                 self._save_drop_history()
             if added:
-                self._drop_history = sorted(added + self._drop_history, key=self._drop_sort_key,
+                self._drop_history = sorted(_without_log_doubles(added + self._drop_history), key=self._drop_sort_key,
                                             reverse=True)[:DROP_HISTORY_LIMIT]
                 self._save_drop_history()
             history = list(self._drop_history)

@@ -66,6 +66,20 @@ class DropHistoryTests(unittest.TestCase):
         self.assertEqual(0, backend._add_drop_entries(rows))
         self.assertEqual(5, len({e["key"] for e in backend._drop_history}))
 
+    def test_the_old_miners_log_does_not_double_a_drop(self):
+        backend = self.make()
+
+        def row(key, at, **extra):
+            return {"key": f"twitch|me|{key}", "platform": "twitch", "account_id": "twitch:me", "reward": "Polar Bear Hammer",
+                    "claimed_at": f"2026-12-18T{at}:00+00:00", **extra}
+
+        backend._add_drop_entries([row("log1", "11:46"), row("log2", "11:47"), row("log3", "15:00")])
+        backend._add_drop_entries([row("b1", "11:45", image="h.png", game="Rust")])
+        # the ones Twitch tells about itself go, a claim at another time stays
+        self.assertEqual({"twitch|me|b1", "twitch|me|log3"}, {e["key"] for e in backend._drop_history})
+        self.assertEqual(0, backend._add_drop_entries([row("b1", "11:45", image="h.png", game="Rust")]))
+        self.assertEqual(2, len(backend._drop_history))
+
     def test_each_reward_is_recorded_once(self):
         backend = self.make()
         pair = (campaign("c1"), reward("r1"))

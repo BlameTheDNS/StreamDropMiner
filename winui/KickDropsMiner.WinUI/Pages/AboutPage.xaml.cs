@@ -677,7 +677,7 @@ public sealed partial class AboutPage : Page
         }
         ClaimedList.Children.Add(new TextBlock
         {
-            Text = $"Your claimed drops ({list.Count})", FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 22, 0, 4),
+            Text = $"Claimed ({list.Count})", FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 22, 0, 4),
         });
         foreach (var d in _allClaimed ? list : list.Take(24))
         {
@@ -721,7 +721,6 @@ public sealed partial class AboutPage : Page
             ("tw-free", "Available", ByEnd("free"), false, "only farmed when you add them"),
             ("tw-link", "Link your account first", ByEnd("link"), true, waiting > 0 ? $"{waiting} fully watched, link to claim" : ""),
             ("tw-upcoming", "Upcoming", Rows(placed["upcoming"].OrderBy(x => Str(x.C, "starts_at"), StringComparer.Ordinal)), true, ""),
-            ("tw-done", "Claimed", ByEnd("claimed"), true, ""),
             ("tw-other", "Other", ByEnd("other"), true, "nothing to watch, or Twitch shares no details"));
     }
 

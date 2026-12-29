@@ -985,7 +985,7 @@ function renderClaimedList() {
     .sort((a, b) => (Date.parse(b.claimed_at) || 0) - (Date.parse(a.claimed_at) || 0));
   const shown = showAllClaimed ? list : list.slice(0, 24);
   $("twitch-claimed").replaceChildren(...(!list.length ? [] : [
-    h("h2", { class: "group-title" }, `Your claimed drops (${list.length})`),
+    h("h2", { class: "group-title" }, `Claimed (${list.length})`),
     h("div", { class: "claimed-grid" }, ...shown.map((d) => rewardLine({ image: imageUrl(d.image || d.game_image), name: d.reward || "Reward",
       note: [d.game, dropTime(d.claimed_at, d)].filter(Boolean).join(" · ") }))),
     list.length > 24 ? h("button", { onclick: () => { showAllClaimed = !showAllClaimed; renderClaimedList(); } }, showAllClaimed ? "Show fewer" : `Show all ${list.length}`) : null,
@@ -1012,7 +1012,7 @@ function renderTwitchCampaigns() {
   for (const entry of list) if (!ended(entry[0])) placed[twitchPlace(entry[0])].push(entry);
   placed.upcoming.sort(byStart);
   for (const key of ["now", "next"]) placed[key].sort(byOrder);
-  for (const key of ["free", "link", "claimed", "other"]) placed[key].sort(byEnd);
+  for (const key of ["free", "link", "other"]) placed[key].sort(byEnd);
   const rows = (key) => placed[key].map(([c, account]) => twitchDropRow(c, account));
   // watched to the end, but Twitch only hands it out once the account is linked
   const waiting = placed.link.filter(([c]) => readyRewards(c)).length;
@@ -1022,11 +1022,10 @@ function renderTwitchCampaigns() {
     ["tw-free", "Available", rows("free"), false, "only farmed when you add them"],
     ["tw-link", "Link your account first", rows("link"), true, waiting ? `${waiting} fully watched, link to claim` : ""],
     ["tw-upcoming", "Upcoming", rows("upcoming"), true],
-    ["tw-done", "Claimed", rows("claimed"), true],
     ["tw-other", "Other", rows("other"), true, "nothing to watch, or Twitch shares no details"],
   ];
   const nodes = dropGroups(groups);
-  const count = groups.reduce((n, g) => n + g[2].length, 0);
+  const count = groups.reduce((n, g) => n + g[2].length, 0) + placed.claimed.length;
   const errors = shown.filter((a) => a.error).map((a) => (shown.length > 1 ? `${a.login}: ` : "") + a.error);
   if (errors.length) {
     twitchRefreshing = false;
