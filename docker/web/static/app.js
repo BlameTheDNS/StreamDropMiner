@@ -2701,8 +2701,7 @@ function renderOwnPick() {
   const ids = Object.keys(all).filter((id) => siteOf(id) === settingsTab);
   if (onSite && !ids.includes(ownPicked[settingsTab])) ownPicked[settingsTab] = "";
   const picked = onSite ? ownPicked[settingsTab] : "";
-  // with one account that follows everything, global is all there is to choose
-  const show = onSite && (ids.length > 1 || !!picked || ids.some((id) => all[id].own.length));
+  const show = onSite && ids.length > 0;
   $("own-pick").classList.toggle("hidden", !show);
   document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== settingsTab || !!picked));
   $("own-panel").classList.toggle("hidden", !picked);
