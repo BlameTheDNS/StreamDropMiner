@@ -402,6 +402,7 @@ class TwitchMixin:
                 on_log=lambda message, channel, login=login: self._log(message, "Twitch points", channel, platform="twitch"),
                 on_points=self._twitch_points,
                 on_subs=lambda subs, first: self.add_subscriptions(subs, notify_new=not first),
+                on_past_subs=lambda bought, ended, login=login: self.add_past_subs(login, bought, ended),
                 on_status=self._emit_state,
                 on_drops=self._twitch_drops_changed,
                 on_claimed=self._twitch_drops_claimed,

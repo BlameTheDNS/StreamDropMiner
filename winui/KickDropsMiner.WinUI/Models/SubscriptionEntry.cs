@@ -47,10 +47,11 @@ public sealed class SubscriptionEntry : INotifyPropertyChanged
     {
         "gift" => Gifter.Length > 0 ? Gifter : "Anonymous",
         "prime" => "Prime",
+        "ended" => "",  // Twitch only tells there was one
         _ => "You",
     };
     public string TierText => Tier.Length > 0 ? Tier : "Sub";
-    public string ReceivedText => ReceivedAt is { } at ? at.ToLocalTime().ToString("d MMM", CultureInfo.CurrentCulture) : "";
+    public string ReceivedText => ReceivedAt is { } at ? at.ToLocalTime().ToString(at.ToLocalTime().Year == DateTime.Now.Year ? "d MMM" : "d MMM yyyy", CultureInfo.CurrentCulture) : "";
     public string ReceivedTooltip => ReceivedAt is { } at ? at.ToLocalTime().ToString("f", CultureInfo.CurrentCulture) : "Unknown";
 
     public double DaysLeft => EndsAt is { } end ? Math.Max(0, (end - DateTimeOffset.Now).TotalDays) : 0;
@@ -61,7 +62,7 @@ public sealed class SubscriptionEntry : INotifyPropertyChanged
         {
             if (EndsAt is not { } end)
             {
-                return "";
+                return "Ended";
             }
             if (!Active)
             {
@@ -121,6 +122,7 @@ public sealed class SubscriptionPeriod
             var what = Kind switch
             {
                 "gift" => $"Gift from {(Gifter.Length > 0 ? Gifter : "Anonymous")}",
+                "ended" => "Earlier sub",
                 "prime" => Renewal ? "Prime sub renewed" : "Prime sub",
                 _ => Renewal ? "Your sub renewed" : "Bought by you",
             };

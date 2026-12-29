@@ -2037,7 +2037,7 @@ function subHistoryRow(s) {
   const rows = subHistory.filter((e) => subChannel(e) === subChannel(s));
   return h("tr", { class: "sub-history" }, h("td", { colspan: "8" }, ...rows.map((e) => {
     const what = e.kind === "gift" ? `Gift from ${e.gifter || "Anonymous"}`
-      : e.kind === "prime" ? (e.renewal ? "Prime sub renewed" : "Prime sub") : e.renewal ? "Your sub renewed" : "Bought by you";
+      : e.kind === "ended" ? "Earlier sub" : e.kind === "prime" ? (e.renewal ? "Prime sub renewed" : "Prime sub") : e.renewal ? "Your sub renewed" : "Bought by you";
     return h("div", {}, h("span", {}, e.at ? day(e.at) : "Unknown date"), h("span", {}, e.tier ? `${what}, ${e.tier}` : what),
       h("span", { class: "muted" }, e.ends_at ? `until ${day(e.ends_at)}` : ""));
   })));
@@ -2063,7 +2063,8 @@ function renderSubRows() {
   const now = Date.now(), gifters = {};
   for (const e of subHistory) gifters[subChannel(e)] = `${gifters[subChannel(e)] || ""} ${e.gifter || ""}`;
   // active subs first, then the channels without one: each once, with its last sub
-  const byEnd = [...subs].sort((a, b) => new Date(a.ends_at) - new Date(b.ends_at));
+  const last = (s) => Date.parse(s.ends_at || s.received_at) || 0;
+  const byEnd = [...subs].sort((a, b) => last(a) - last(b));
   const active = byEnd.filter((s) => s.active), listed = new Set(active.map(subChannel));
   const ended = byEnd.reverse().filter((s) => !s.active && !listed.has(subChannel(s)) && listed.add(subChannel(s)));
   const shown = [...active, ...ended].filter((s) => (!platform || (s.platform || "twitch") === platform)
@@ -2075,7 +2076,7 @@ function renderSubRows() {
   $("subs-rows").replaceChildren(...shown.flatMap((s) => {
     const left = (new Date(s.ends_at).getTime() - now) / 864e5, days = Math.floor(left);
     const ends = new Date(s.ends_at);
-    const leftText = !s.active ? `Ended ${ends.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
+    const leftText = !s.ends_at ? "Ended" : !s.active ? `Ended ${ends.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
       : days <= 0 ? (s.renews ? "Renews today" : "Ends today")
       : `${s.renews ? "renews " : ""}in ${days} day${days === 1 ? "" : "s"}`;
     const kick = s.platform === "kick";
@@ -2088,10 +2089,10 @@ function renderSubRows() {
     const row = h("tr", { class: "sub-row", onclick: toggle },
       h("td", {}, h("span", { class: "avatar", style: `background:${avatarColor(s.channel.toLowerCase())}` }, s.channel.slice(0, 1).toUpperCase()), h("b", {}, s.channel)),
       h("td", { class: "wide-only", style: "white-space:nowrap" }, s.tier || "Sub"),
-      h("td", {}, (s.kind || "gift") === "gift" ? (s.gifter || "Anonymous") : s.kind === "prime" ? "Prime" : "You"),
+      h("td", {}, (s.kind || "gift") === "gift" ? (s.gifter || "Anonymous") : s.kind === "ended" ? "" : s.kind === "prime" ? "Prime" : "You"),
       h("td", { class: "wide-only muted", title: s.received_at ? new Date(s.received_at).toLocaleString() : "Unknown" },
-        s.received_at ? new Date(s.received_at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : ""),
-      h("td", { title: `Ends ${ends.toLocaleString()}` },
+        s.received_at ? new Date(s.received_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(s.received_at).getFullYear() === new Date().getFullYear() ? undefined : "numeric" }) : ""),
+      h("td", { title: s.ends_at ? `Ends ${ends.toLocaleString()}` : "" },
         s.active ? h("span", { class: "left-bar" }, h("i", { style: `width:${Math.max(3, Math.min(100, left / 30 * 100))}%;background:var(--${kick ? "kick" : "twitch"})` })) : null,
         h("span", { class: s.active && left < 7 ? "soon" : "muted" }, leftText)),
       h("td", { class: "wide-only" }, h("span", { class: `rarity platform-${kick ? "kick" : "twitch"}` }, kick ? "Kick" : "Twitch")),

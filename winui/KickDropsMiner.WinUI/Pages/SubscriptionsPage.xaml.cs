@@ -156,7 +156,7 @@ public sealed partial class SubscriptionsPage : Page
         // active subs first, then the channels without one: each once, with its last sub
         var active = _subs.Where(s => s.Active).OrderBy(s => s.EndsAt).ToList();
         var listed = active.Select(s => s.ChannelKey).ToHashSet();
-        var ended = _subs.Where(s => !s.Active).OrderByDescending(s => s.EndsAt).Where(s => listed.Add(s.ChannelKey)).ToList();
+        var ended = _subs.Where(s => !s.Active).OrderByDescending(s => s.EndsAt ?? s.ReceivedAt).Where(s => listed.Add(s.ChannelKey)).ToList();
         var rows = active.Concat(ended).Where(s => s.Matches(platform, account, search));
         foreach (var sub in rows)
         {

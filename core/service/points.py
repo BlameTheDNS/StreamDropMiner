@@ -54,7 +54,7 @@ def _sub_history(subs):
         rows.append(dict(base, at=sub.get("renewed_at") or sub.get("received_at") or "", ends_at=sub.get("ends_at") or "",
                          tier=sub.get("tier") or "", renewal=bool(sub.get("renewed_at"))))
     oldest = datetime.min.replace(tzinfo=timezone.utc)
-    rows.sort(key=lambda r: _when(r["ends_at"]) or oldest, reverse=True)
+    rows.sort(key=lambda r: _when(r["ends_at"]) or _when(r["at"]) or oldest, reverse=True)
     return rows
 
 
@@ -195,6 +195,65 @@ class PointsMixin:
                 for sub in added:
                     if sub.get("kind", "gift") == "gift":
                         self._notify_gift_sub(sub)
+        return added
+
+    def add_past_subs(self, login, bought, ended):
+        """Subs from before the app, as Twitch lists them: bought ones with their date, ended ones without.
+        Returns how many were new."""
+        added = 0
+        with self._points_lock():
+            subs = self._load_subscriptions()
+            keys = {s["key"] for s in subs}
+
+            def mine(channel):
+                return [s for s in subs if (s.get("platform") or "twitch") == "twitch" and s.get("account") == login
+                        and str(s.get("channel") or "").lower() == channel.lower()]
+
+            latest = {}
+            for buy in bought:
+                name = buy["channel"].lower()
+                latest[name] = max(latest.get(name, ""), buy["at"])
+            for buy in bought:
+                at, key = _when(buy["at"]), f"twitch|{login}|{buy['channel'].lower()}|bought|{buy['id']}"
+                if at is None or key in keys:
+                    continue
+                known = False
+                for sub in mine(buy["channel"]):
+                    if sub.get("kind") not in ("paid", "prime") or sub.get("source") == "history":
+                        continue
+                    times = [_when(sub.get(f)) for f in ("received_at", "renewed_at")] + [_when(e.get("at")) for e in sub.get("earlier") or []]
+                    if any(t and abs(t - at) <= timedelta(days=2) for t in times):
+                        known = True
+                        break
+                    # the sub that runs now: its last purchase tells since when
+                    end = _when(sub.get("ends_at"))
+                    if end and at <= end and buy["at"] == latest[buy["channel"].lower()] and sub["kind"] == buy["kind"] \
+                            and end > datetime.now(timezone.utc):
+                        field = "renewed_at" if sub.get("renewed_at") else "received_at"
+                        if not sub.get(field) or _when(sub[field]) > at:
+                            sub[field] = at.isoformat()
+                        known = True
+                        break
+                if known:
+                    continue
+                subs.append({"key": key, "platform": "twitch", "kind": buy["kind"], "account": login, "channel": buy["channel"],
+                             "tier": buy["tier"], "gifter": "", "received_at": at.isoformat(), "ends_at": "", "renews": False,
+                             "source": "history"})
+                keys.add(key)
+                added += 1
+            for old in ended:
+                if mine(old["channel"]):
+                    continue  # already there, with more known about it
+                subs.append({"key": f"twitch|{login}|{old['channel'].lower()}|ended|{old['id']}", "platform": "twitch", "kind": "ended",
+                             "account": login, "channel": old["channel"], "tier": old["tier"], "gifter": "", "received_at": "",
+                             "ends_at": "", "renews": False, "source": "history"})
+                added += 1
+            subs.sort(key=lambda s: s.get("received_at") or s.get("ends_at") or "", reverse=True)
+            self._save_subscriptions(subs[:SUBSCRIPTIONS_LIMIT])
+        try:
+            self.emit({"type": "subscriptions"})
+        except Exception:
+            pass
         return added
 
     def _sub_reminder_loop(self):

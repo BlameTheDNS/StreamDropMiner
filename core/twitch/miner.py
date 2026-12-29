@@ -259,7 +259,8 @@ class TwitchMiner:
     """Runs in its own threads until stop(). Everything it finds goes out through the callbacks."""
 
     def __init__(self, store, settings, on_log, on_points, on_subs, on_status=None, on_drops=None, on_claimed=None,
-                 on_watch=None, on_manual=None, memory=None, on_notify=None, on_mention=None, on_around=None, on_import=None):
+                 on_watch=None, on_manual=None, memory=None, on_notify=None, on_mention=None, on_around=None, on_import=None,
+                 on_past_subs=None):
         """store: load() -> {access_token, refresh_token, device_id, user_id, login}, save(dict).
         settings: () -> dict of the twitch_* switches. on_log(message, channel). on_points(login, channel,
         balance, reason, event). on_subs(subs, first_sync). on_status()."""
@@ -281,6 +282,8 @@ class TwitchMiner:
         self.on_drops = on_drops or (lambda snapshot: None)  # campaigns and progress, for the pages
         self.on_claimed = on_claimed or (lambda entries, quiet: None)  # drop history entries
         self.on_import = on_import or (lambda state, found=0, added=0: None)  # reading your claimed drops from Twitch
+        self.on_past_subs = on_past_subs or (lambda bought, ended: 0)  # subs from before the app; returns how many were new
+        self._past_subs_tries = 0
         self.on_watch = on_watch or (lambda channel, text: None)  # started watching a channel for a drop
         self.campaigns = {}  # id -> parse_campaign dict with progress
         self.drop_target = None  # (Channel, campaign id) being watched for a drop
@@ -557,6 +560,7 @@ class TwitchMiner:
             if now >= self._gift_sync_at:
                 self._gift_sync_at = now + 30 * 60
                 self._sync_gift_subs()
+                self._import_past_subs()
             if now >= next_live:
                 next_live = now + 10 * 60
                 self._call(self._refresh_live)
@@ -652,6 +656,33 @@ class TwitchMiner:
         if first:
             saved["subs_synced"] = True
             self.store.save(saved)
+
+    def _import_past_subs(self):
+        """Once per account: the subs from before the app. Each list is read until it worked, three tries per start."""
+        saved = self.store.load() or {}
+        done = list(saved.get("past_subs") or [])
+        if not saved.get("subs_synced") or len(done) == 2 or self._past_subs_tries >= 3:
+            return
+        self._past_subs_tries += 1
+        lists = {}
+        for name, ask in (("bought", self.client.bought_subs), ("ended", self.client.ended_subs)):
+            if name in done:
+                continue
+            try:
+                lists[name] = self._call(ask)
+            except tw.SignInNeeded:
+                raise
+            except Exception as exc:
+                if self._past_subs_tries == 1:
+                    self._log(f"[{self.login}] Couldn't read your {name} subs from Twitch: {exc}")
+        if not lists:
+            return
+        added = self.on_past_subs(lists.get("bought") or [], lists.get("ended") or [])
+        told = [f"{len(lists[n])} {n}" for n in lists]
+        self._log(f"[{self.login}] Twitch lists {' and '.join(told)} subs from before, {added} new in your history.")
+        saved = self.store.load() or {}
+        saved["past_subs"] = done + list(lists)
+        self.store.save(saved)
 
     # ---- websockets ----------------------------------------------------------------------
 

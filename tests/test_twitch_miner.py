@@ -151,6 +151,21 @@ class MinerTests(unittest.TestCase):
         c.went_live("b")
         self.assertEqual((0, False), (c.watched, c.streak_done))
 
+    def test_earlier_subs_are_read_until_both_lists_worked(self):
+        miner, out = make_miner()
+        got = []
+        miner.on_past_subs = lambda bought, ended: got.append((len(bought), len(ended))) or 1
+        def refuse():
+            raise m.tw.TwitchError("no")
+        miner.client.bought_subs, miner.client.ended_subs = refuse, lambda: [{}, {}]
+        miner._sync_gift_subs()
+        miner._import_past_subs()
+        self.assertEqual(["ended"], miner.store.load()["past_subs"])
+        miner.client.bought_subs = lambda: [{}]
+        miner._import_past_subs()
+        miner._import_past_subs()
+        self.assertEqual([(0, 2), (1, 0)], got)
+
     def test_gift_subs_match_imported_keys_and_first_sync_is_quiet(self):
         miner, out = make_miner()
         miner._sync_gift_subs()

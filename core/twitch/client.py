@@ -734,6 +734,47 @@ class TwitchClient:
                 break
         return subs
 
+    # Only subscriptions are asked for, and no prices.
+    _BOUGHT_SUBS = ("query($id:ID!,$after:Cursor){currentUser{paymentTransactions(first:100,after:$after,"
+                    "criteria:{userID:$id,type:SUBSCRIPTIONS}){edges{cursor node{id purchasedAt isGift "
+                    "product{type name tier owner{login displayName}}}} pageInfo{hasNextPage}}}}")
+    _ENDED_SUBS = ("query($after:Cursor){currentUser{expiredSubscriptions(first:100,after:$after){edges{cursor node{id "
+                   "product{type name tier owner{login displayName}}}} pageInfo{hasNextPage}}}}")
+
+    def _past_subs(self, text, field, variables):
+        out, cursor = [], None
+        for _ in range(30):
+            data = self.query(text, dict(variables, after=cursor))
+            page = dig(data, "currentUser", field)
+            if not isinstance(page, dict):
+                raise TwitchError((data.get("__errors") or ["Twitch gave no list"])[0])
+            edges = page.get("edges") or []
+            for edge in edges:
+                node = (edge or {}).get("node") or {}
+                product = node.get("product") or {}
+                owner = product.get("owner") or {}
+                if not node.get("id") or not owner.get("login"):
+                    continue
+                tier = str(product.get("tier") or "")
+                prime = "prime" in f"{product.get('type')} {product.get('name')}".lower().replace(str(owner["login"]).lower(), "")
+                out.append({"id": str(node["id"]), "channel": owner.get("displayName") or owner["login"],
+                            "tier": f"Tier {tier[0]}" if tier[:1].isdigit() else "", "kind": "prime" if prime else "paid",
+                            "at": node.get("purchasedAt") or "", "for_other": bool(node.get("isGift"))})
+            after = (edges[-1] or {}).get("cursor") if edges else None
+            if not dig(page, "pageInfo", "hasNextPage") or not after or after == cursor:
+                break
+            cursor = after
+        return out
+
+    def bought_subs(self):
+        """Subs this account paid for itself, from its payment history: [{id, channel, tier, kind, at}]."""
+        return [s for s in self._past_subs(self._BOUGHT_SUBS, "paymentTransactions", {"id": self.user_id})
+                if s["at"] and not s["for_other"]]
+
+    def ended_subs(self):
+        """Channels this account was subscribed to before; Twitch gives no dates for these."""
+        return self._past_subs(self._ENDED_SUBS, "expiredSubscriptions", {})
+
     # ---- watching ------------------------------------------------------------------------
 
     def playback_token(self, login):
