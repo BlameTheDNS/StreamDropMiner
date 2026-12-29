@@ -127,8 +127,7 @@ public sealed partial class SettingsPage : Page
         var onSite = tab is "kick" or "twitch";
         var accounts = onSite ? State.AllAccounts.Where(a => OwnSettings.SiteOf(a.Id) == tab).ToList() : [];
         var picked = accounts.FirstOrDefault(a => a.Id == _picked.GetValueOrDefault(tab, ""));
-        // with one account that follows everything, global is all there is to choose
-        OwnPick.Visibility = accounts.Count > 1 || picked is not null || accounts.Any(a => a.OwnCount > 0) ? Visibility.Visible : Visibility.Collapsed;
+        OwnPick.Visibility = accounts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         OwnPanel.Visibility = picked is null ? Visibility.Collapsed : Visibility.Visible;
         if (picked is not null)
         {
