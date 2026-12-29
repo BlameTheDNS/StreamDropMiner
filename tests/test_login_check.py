@@ -132,6 +132,41 @@ class ClaimedTests(unittest.TestCase):
         self.assertEqual(["c1", "c9"], [c["id"] for c in shown["campaigns"]])
         self.assertTrue(shown["campaigns"][1]["drops"][0]["claimed"])
 
+    def test_only_the_first_import_is_shown(self):
+        app = TwitchMixin()
+        app._lock = threading.RLock()
+        app._drop_history = [{"account_id": "twitch:dutch", "reward": "From the old log", "image": "", "by_miner": True}]
+        told = []
+        app.emit = lambda e: told.append((e["import"]["state"], e["import"].get("found")))
+        app._twitch_drops_import("dutch", "reading")
+        app._drop_history.append({"account_id": "twitch:dutch", "reward": "Hat", "image": "x.png", "by_miner": False})
+        app._twitch_drops_import("dutch", "done", 401, 401)
+        for _ in range(2):
+            app._twitch_drops_import("dutch", "reading")
+            app._twitch_drops_import("dutch", "done", 401, 0)
+        self.assertEqual([("reading", 0), ("done", 401), ("hidden", None)], told)
+        self.assertEqual({}, app._twitch_imports)
+
+    def test_campaigns_without_rewards_are_claimed_when_you_got_something(self):
+        app = TwitchMixin()
+        app._lock = threading.RLock()
+
+        def empty(cid, name, game, starts="2026-12-15T00:00:00Z"):
+            return {"id": cid, "name": name, "game": game, "starts_at": starts, "ends_at": FAR, "drops": []}
+
+        def got(reward, game, at):
+            return {"key": reward, "account_id": "twitch:dutch", "reward": reward, "game": game, "claimed_at": at,
+                    "image": "x.png"}
+
+        app._drop_history = [got("Rustmas 2026", "Rust", "2026-12-22T10:00:00Z"), got("Snowman AR", "Rust", "2026-12-18T10:00:00Z"),
+                             got("Cuddly Seafoam Grrgle", "", "2026-12-19T10:00:00Z"), got("Old skin", "Minecraft", "2026-10-01T10:00:00Z")]
+        shown = app._with_claimed({"login": "dutch", "campaigns": [
+            empty("r1", "Rustmas 2026", "Rust"), empty("r2", "Rustmas 2026", "Rust", "2026-12-20T00:00:00Z"),
+            empty("w", "Cuddly Seafoam Grrgle", "World of Warcraft"), empty("m", "Snowball Showdown", "Minecraft")]})
+        self.assertEqual([["Snowman AR"], ["Rustmas 2026"], ["Cuddly Seafoam Grrgle"], []],
+                         [[d["name"] for d in c["drops"]] for c in shown["campaigns"]])
+        self.assertEqual("x.png", shown["campaigns"][0]["game_image"])
+
 
 if __name__ == "__main__":
     unittest.main()

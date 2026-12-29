@@ -21,27 +21,41 @@
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock FontSize="30" FontWeight="SemiBold" Text="Browse drops" />
-                <TextBlock x:Name="StatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Kick drop campaigns." />
+                <TextBlock x:Name="StatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="What matters now on Kick and Twitch." />
             </StackPanel>
             <ProgressRing x:Name="LoadProgress" Grid.Column="1" Width="24" Height="24" IsActive="False" />
-            <ComboBox x:Name="AccountPicker" Grid.Column="2" VerticalAlignment="Center" MinWidth="180" DisplayMemberPath="Name" PlaceholderText="No account" AutomationProperties.Name="Kick account" />
+            <ComboBox x:Name="AccountPicker" Grid.Column="2" VerticalAlignment="Center" MinWidth="180" Visibility="Collapsed" DisplayMemberPath="Name" PlaceholderText="No account" AutomationProperties.Name="Kick account" />
             <ComboBox x:Name="TwitchAccountPicker" Grid.Column="2" VerticalAlignment="Center" MinWidth="180" PlaceholderText="No Twitch account" AutomationProperties.Name="Twitch account"
                       SelectionChanged="TwitchAccount_SelectionChanged" Visibility="Collapsed" />
             <Button x:Name="RefreshButton" Grid.Column="3" MinWidth="120" Click="Refresh_Click" Content="Refresh" />
         </Grid>
 
         <SelectorBar x:Name="PlatformBar" Grid.Row="1" SelectionChanged="PlatformBar_SelectionChanged">
-            <SelectorBarItem Text="Kick" Tag="kick" IsSelected="True" />
+            <SelectorBarItem Text="Overview" Tag="overview" IsSelected="True" />
+            <SelectorBarItem Text="Kick" Tag="kick" />
             <SelectorBarItem Text="Twitch" Tag="twitch" />
         </SelectorBar>
 
         <TextBlock x:Name="TwitchNote" Grid.Row="2" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" Visibility="Collapsed" />
 
-        <ScrollViewer x:Name="KickPanel" Grid.Row="3">
+        <ScrollViewer x:Name="OverviewPanel" Grid.Row="3">
+            <StackPanel x:Name="OverviewList" Padding="0,0,16,24" />
+        </ScrollViewer>
+        <ScrollViewer x:Name="KickPanel" Grid.Row="3" Visibility="Collapsed">
             <StackPanel x:Name="KickList" Padding="0,0,16,24" />
         </ScrollViewer>
         <ScrollViewer x:Name="TwitchPanel" Grid.Row="3" Visibility="Collapsed">
-            <StackPanel x:Name="TwitchList" Padding="0,0,16,24" />
+            <StackPanel Padding="0,0,16,24">
+                <Border x:Name="ImportBox" Margin="0,8,0,0" Padding="14,10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" CornerRadius="8" Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <ProgressRing x:Name="ImportRing" Width="16" Height="16" IsActive="False" />
+                        <TextBlock x:Name="ImportText" AutomationProperties.LiveSetting="Polite" />
+                    </StackPanel>
+                </Border>
+                <StackPanel x:Name="TwitchList" />
+                <StackPanel x:Name="ClaimedList" />
+            </StackPanel>
         </ScrollViewer>
     </Grid>
 </Page>

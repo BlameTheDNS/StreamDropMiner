@@ -86,6 +86,8 @@ public sealed class AppState : INotifyPropertyChanged
 
     /// <summary>The backend's twitch_drops answer: accounts with their campaigns (for Browse drops).</summary>
     public JsonElement? TwitchDrops { get; private set; }
+    /// <summary>How reading your claimed drops from Twitch goes, per account.</summary>
+    public SortedDictionary<string, JsonElement> DropImports { get; } = [];
     private readonly Dictionary<string, (string State, List<string> Watching, int Online)> _twitchLive = [];
     private DateTimeOffset _twitchDropsLoaded = DateTimeOffset.MinValue;
     private bool _twitchDropsLoading;
@@ -190,6 +192,8 @@ public sealed class AppState : INotifyPropertyChanged
             {
                 Reward = ReadString(entry, "reward"),
                 Campaign = ReadString(entry, "campaign"),
+                Link = ReadString(entry, "link"),
+                Count = entry.TryGetProperty("count", out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out var times) ? times : 0,
                 Game = ReadString(entry, "game"),
                 Account = ReadString(entry, "account"),
                 Platform = string.IsNullOrEmpty(ReadString(entry, "platform")) ? "kick" : ReadString(entry, "platform"),
@@ -393,7 +397,7 @@ public sealed class AppState : INotifyPropertyChanged
                 {
                     _ = LoadTwitchDropsAsync();
                 }
-                else if (typeValue is "points" or "subscriptions" or "twitch_import" or "twitch_login" or "login_check" or "following" or "following_job")
+                else if (typeValue is "points" or "subscriptions" or "twitch_import" or "twitch_login" or "login_check" or "following" or "following_job" or "drop_import")
                 {
                     PageEvent?.Invoke(typeValue, eventElement.Clone());
                 }
@@ -726,6 +730,14 @@ public sealed class AppState : INotifyPropertyChanged
                 void Apply()
                 {
                     TwitchDrops = accounts.Clone();
+                    if (data.TryGetProperty("imports", out var imports) && imports.ValueKind == JsonValueKind.Array)
+                    {
+                        DropImports.Clear();
+                        foreach (var item in imports.EnumerateArray())
+                        {
+                            DropImports[ReadString(item, "login")] = item.Clone();
+                        }
+                    }
                     _twitchSearching.Clear();
                     _twitchStopped = false;
                     RebuildTwitchHome();

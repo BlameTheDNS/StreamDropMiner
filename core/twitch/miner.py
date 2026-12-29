@@ -259,7 +259,8 @@ class TwitchMiner:
     """Runs in its own threads until stop(). Everything it finds goes out through the callbacks."""
 
     def __init__(self, store, settings, on_log, on_points, on_subs, on_status=None, on_drops=None, on_claimed=None,
-                 on_watch=None, on_manual=None, memory=None, on_notify=None, on_mention=None, on_around=None):
+                 on_watch=None, on_manual=None, memory=None, on_notify=None, on_mention=None, on_around=None, on_import=None,
+                 on_past_subs=None):
         """store: load() -> {access_token, refresh_token, device_id, user_id, login}, save(dict).
         settings: () -> dict of the twitch_* switches. on_log(message, channel). on_points(login, channel,
         balance, reason, event). on_subs(subs, first_sync). on_status()."""
@@ -280,6 +281,9 @@ class TwitchMiner:
         self.on_status = on_status or (lambda: None)
         self.on_drops = on_drops or (lambda snapshot: None)  # campaigns and progress, for the pages
         self.on_claimed = on_claimed or (lambda entries, quiet: None)  # drop history entries
+        self.on_import = on_import or (lambda state, found=0, added=0: None)  # reading your claimed drops from Twitch
+        self.on_past_subs = on_past_subs or (lambda bought, ended: 0)  # subs from before the app; returns how many were new
+        self._past_subs_tries = 0
         self.on_watch = on_watch or (lambda channel, text: None)  # started watching a channel for a drop
         self.campaigns = {}  # id -> parse_campaign dict with progress
         self.drop_target = None  # (Channel, campaign id) being watched for a drop
@@ -292,7 +296,7 @@ class TwitchMiner:
         self.searching = False  # Start queue pressed: looking for the drop channel
         self._said = set()
         self._claim_said = {}  # drop id -> last thing logged about its claim
-        self._history_synced = False
+        self._history_seen = None  # Twitch's claimed drops as last handed to the drop history
         self._drops_synced = ""
         self._drops_error = ""
         self._drops_summary = ""
@@ -556,6 +560,7 @@ class TwitchMiner:
             if now >= self._gift_sync_at:
                 self._gift_sync_at = now + 30 * 60
                 self._sync_gift_subs()
+                self._import_past_subs()
             if now >= next_live:
                 next_live = now + 10 * 60
                 self._call(self._refresh_live)
@@ -651,6 +656,33 @@ class TwitchMiner:
         if first:
             saved["subs_synced"] = True
             self.store.save(saved)
+
+    def _import_past_subs(self):
+        """Once per account: the subs from before the app. Each list is read until it worked, three tries per start."""
+        saved = self.store.load() or {}
+        done = list(saved.get("past_subs") or [])
+        if not saved.get("subs_synced") or len(done) == 2 or self._past_subs_tries >= 3:
+            return
+        self._past_subs_tries += 1
+        lists = {}
+        for name, ask in (("bought", self.client.bought_subs), ("ended", self.client.ended_subs)):
+            if name in done:
+                continue
+            try:
+                lists[name] = self._call(ask)
+            except tw.SignInNeeded:
+                raise
+            except Exception as exc:
+                if self._past_subs_tries == 1:
+                    self._log(f"[{self.login}] Couldn't read your {name} subs from Twitch: {exc}")
+        if not lists:
+            return
+        added = self.on_past_subs(lists.get("bought") or [], lists.get("ended") or [])
+        told = [f"{len(lists[n])} {n}" for n in lists]
+        self._log(f"[{self.login}] Twitch lists {' and '.join(told)} subs from before, {added} new in your history.")
+        saved = self.store.load() or {}
+        saved["past_subs"] = done + list(lists)
+        self.store.save(saved)
 
     # ---- websockets ----------------------------------------------------------------------
 
@@ -1076,13 +1108,16 @@ class TwitchMiner:
             self._log(f"[{self.login}] Couldn't check Twitch drops: {exc}")
             self._report_drops()
             return
+        self.on_import("reading")
+        read = True
         try:
             progress, claimed = self._call(self.client.drop_inventory)
         except tw.SignInNeeded:
             raise
         except Exception as exc:
             # without progress the campaigns still show; claiming waits for the next check
-            progress, claimed = {}, []
+            progress, claimed, read = {}, [], False
+            self.on_import("failed")
             self._log(f"[{self.login}] Couldn't read Twitch drop progress: {exc}")
         self._drops_error = ""
         counts = getattr(self.client, "last_dashboard", None)
@@ -1105,10 +1140,16 @@ class TwitchMiner:
             self.campaigns = fresh
             self._drops_synced = datetime.now(timezone.utc).isoformat()
         self._target_at = 0  # pick the drop channel again now that the campaigns are known
-        if claimed and not self._history_synced:
-            self._history_synced = True
+        listed = sorted((e["id"], e["at"], e.get("count") or 0) for e in claimed)
+        added = 0
+        if read and claimed and listed != self._history_seen:
             benefits = {b["id"]: (c, b) for c in campaigns for d in c["drops"] for b in d["benefits"] if b["id"]}
-            self.on_claimed([self._history_entry(e, benefits) for e in claimed], True)
+            added = self.on_claimed([self._history_entry(e, benefits) for e in claimed], True) or 0
+            if added or self._history_seen is None:
+                self._log(f"[{self.login}] Twitch lists {len(claimed)} claimed drops, {added} new in your history.")
+            self._history_seen = listed
+        if read:
+            self.on_import("done", len(claimed), added)
         for c in fresh.values():
             if not c["connected"] and open_drops(c) and c["id"] not in self._said and self._wants_game(c, settings):
                 self._said.add(c["id"])
@@ -1149,14 +1190,15 @@ class TwitchMiner:
         entry = {"key": f"twitch|{self.login}|{event['id']}", "platform": "twitch", "account_id": f"twitch:{self.login}",
                  "account": self.login, "reward": event["name"], "image": event["image"], "campaign_id": "",
                  "campaign": event["name"], "game": event["game"], "game_image": "", "claimed_at": event["at"],
-                 "campaign_starts_at": "", "campaign_ends_at": "", "by_miner": False}
+                 "campaign_starts_at": "", "campaign_ends_at": "", "by_miner": False, "link": "",
+                 "count": event.get("count") or 0}
         found = (benefits or {}).get(event["id"])
         if found:
             c, b = found
             entry.update(reward=b["name"] or entry["reward"], image=b["image"] or entry["image"], campaign_id=c["id"],
                          campaign=c["name"] or entry["campaign"], game=c["game"] or entry["game"],
                          game_image=box_art(c["game_image"]), campaign_starts_at=c["starts_at"],
-                         campaign_ends_at=c["ends_at"])
+                         campaign_ends_at=c["ends_at"], link=c.get("details_url") or "")
         return entry
 
     def _claim_ready(self):
@@ -1186,7 +1228,7 @@ class TwitchMiner:
                         "account_id": f"twitch:{self.login}", "account": self.login, "reward": b["name"],
                         "image": b["image"] or image, "campaign_id": c["id"], "campaign": c["name"], "game": c["game"],
                         "game_image": box_art(c["game_image"]), "claimed_at": now, "campaign_starts_at": c["starts_at"],
-                        "campaign_ends_at": c["ends_at"], "by_miner": True}
+                        "campaign_ends_at": c["ends_at"], "by_miner": True, "link": c.get("details_url") or ""}
                        for b in (d["benefits"] or [{"id": d["id"], "name": d["name"], "image": ""}])]
             self.on_claimed(entries, False)
         if ready:

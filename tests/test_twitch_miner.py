@@ -151,6 +151,21 @@ class MinerTests(unittest.TestCase):
         c.went_live("b")
         self.assertEqual((0, False), (c.watched, c.streak_done))
 
+    def test_earlier_subs_are_read_until_both_lists_worked(self):
+        miner, out = make_miner()
+        got = []
+        miner.on_past_subs = lambda bought, ended: got.append((len(bought), len(ended))) or 1
+        def refuse():
+            raise m.tw.TwitchError("no")
+        miner.client.bought_subs, miner.client.ended_subs = refuse, lambda: [{}, {}]
+        miner._sync_gift_subs()
+        miner._import_past_subs()
+        self.assertEqual(["ended"], miner.store.load()["past_subs"])
+        miner.client.bought_subs = lambda: [{}]
+        miner._import_past_subs()
+        miner._import_past_subs()
+        self.assertEqual([(0, 2), (1, 0)], got)
+
     def test_gift_subs_match_imported_keys_and_first_sync_is_quiet(self):
         miner, out = make_miner()
         miner._sync_gift_subs()
@@ -367,6 +382,23 @@ class DropTests(unittest.TestCase):
         self.assertTrue(any("Watching b0aty (a channel you follow) for Rust: Hoodie" in line for line in out["logs"]))
         self.assertEqual([([miner._history_entry({"id": "old1", "name": "Old skin", "image": "", "game": "Rust",
                                                    "at": "2026-11-01"})], True)], out["claimed"])
+
+    def test_new_claims_on_twitch_reach_the_history_on_the_next_check(self):
+        client = DropClient([])
+        miner, out = self.miner(client)
+        miner._sync_drops()
+        miner._sync_drops()
+        self.assertEqual(1, len(out["claimed"]))
+        client.drop_inventory = lambda: ({}, [{"id": "old1", "name": "Old skin", "image": "", "game": "Rust", "at": a}
+                                              for a in ("2026-11-01", "2026-12-28")])
+        steps = []
+        miner.on_import = lambda state, found=0, added=0: steps.append((state, found, added))
+        miner.on_claimed = lambda entries, quiet: 1
+        miner._sync_drops()
+        self.assertEqual([("reading", 0, 0), ("done", 2, 1)], steps)
+        client.drop_inventory = mock.Mock(side_effect=RuntimeError("offline"))
+        miner._sync_drops()
+        self.assertEqual(("failed", 0, 0), steps[-1])
 
     def test_claimed_rewards_take_names_and_pictures_from_their_campaign(self):
         rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])

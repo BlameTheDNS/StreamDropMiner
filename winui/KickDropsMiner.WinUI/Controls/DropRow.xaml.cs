@@ -60,7 +60,7 @@ public sealed partial class DropRow : UserControl
         }
         foreach (var item in _details())
         {
-            Details.Children.Add(item is RewardInfo reward ? RewardLine(reward) : new TextBlock
+            Details.Children.Add(item is UIElement element ? element : item is RewardInfo reward ? RewardLine(reward) : new TextBlock
             {
                 Text = item.ToString(), FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.WrapWholeWords,
             });

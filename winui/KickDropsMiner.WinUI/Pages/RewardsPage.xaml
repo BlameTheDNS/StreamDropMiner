@@ -171,7 +171,8 @@
                                             </Grid>
                                         </Border>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock FontWeight="SemiBold" Text="{x:Bind Reward}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock FontWeight="SemiBold" Text="{x:Bind RewardText}" TextTrimming="CharacterEllipsis" Visibility="{x:Bind PlainVisibility}" />
+                                            <HyperlinkButton Padding="0" Content="{x:Bind RewardText}" FontWeight="SemiBold" NavigateUri="{x:Bind LinkUri}" ToolTipService.ToolTip="About this drop" Visibility="{x:Bind LinkVisibility}" />
                                             <TextBlock
                                                 FontSize="12"
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"

@@ -491,6 +491,39 @@ tr.clickable:hover { background: var(--surface-2); }
   .drop-more-info { padding-left: 0; }
 }
 
+/* Browse drops, Overview: a dot for the site, one short line, and a button only when you can do something */
+#overview { margin-top: 22px; }
+.ov-row { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+.ov-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--drop); }
+.ov-dot.twitch { background: var(--twitch); }
+.ov-text { flex: 1; min-width: 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.ov-text:hover b { text-decoration: underline; }
+.ov-text b { font-weight: 600; }
+.ov-text small { font-size: 12px; color: var(--muted); }
+.ov-row > .bar { flex: none; width: 120px; }
+.ov-row > button, .ov-row > .button { flex: none; white-space: nowrap; }
+@media (max-width: 760px) { .ov-row > .bar { width: 70px; } .ov-text small { display: block; } }
+
+.import-line { margin: 10px 0 14px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 13px; }
+.import-line > div { display: flex; align-items: center; gap: 10px; }
+.import-line .spinner { flex: none; }
+#twitch-claimed .group-title:first-child { margin-top: 22px; }
+.claimed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 18px; margin-bottom: 14px; }
+.claimed-grid a, #drop-history a { color: inherit; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.drop-more-info p a, #overview p a { color: var(--accent); }
+.sub-row { cursor: pointer; }
+.sub-row td:first-child, .sub-row td:nth-child(4) { white-space: nowrap; }
+#page-subs .left-bar { width: 70px; } #page-subs td.sub-open { width: 32px; padding: 0 8px 0 0; text-align: right; }
+.sub-toggle { border: 0; background: none; padding: 6px 8px; }
+.sub-toggle::before { content: ""; display: block; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.sub-toggle[aria-expanded="true"]::before { transform: translateY(2px) rotate(225deg); }
+.sub-history > td { padding: 4px 16px 12px 54px; }
+.sub-history div { display: grid; grid-template-columns: 110px minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; padding: 6px 0; }
+.sub-history div + div { border-top: 1px solid var(--border); }
+@media (max-width: 760px) { .sub-history > td { padding-left: 16px; } .sub-history div { grid-template-columns: 90px minmax(0, 1fr); } .sub-history div span:last-child { grid-column: 2; } }
+.drop-count { margin-left: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.claimed-grid .tw-drop > div > div > .small { display: block; }
+
 /* Signing in with a login code: what do you have? */
 #login-paste-form { max-width: 720px; }
 .login-ask { font-weight: 600; }
